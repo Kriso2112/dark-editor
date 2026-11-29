@@ -82,20 +82,23 @@ function routeCost(endpoint,payload,env){
   if(endpoint==="/api/ai/video"){const seconds=Math.max(1,Math.min(30,Number(payload?.scene?.seconds)||5));if(typeof payload?.prompt!=="string"||!payload.prompt.trim()||payload.prompt.length>4000)throw new Error("Opis filmu musi mieć od 1 do 4 000 znaków.");return Math.round(seconds*unit*100)/100;}
   throw new Error("Nieobsługiwana usługa AI.");
 }
+async function quoteGuard(env,action,body){
+  if(!env.AI_QUOTE_GUARD)throw new Error("Brak Durable Object AI_QUOTE_GUARD do bezpiecznej obsługi jednorazowych zgód.");
+  const id=env.AI_QUOTE_GUARD.idFromName("dark-video-global-quotes"),stub=env.AI_QUOTE_GUARD.get(id);
+  const response=await stub.fetch("https://quote-guard/"+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const result=await response.json();if(!response.ok)throw new Error(result.error||"Nie udało się obsłużyć zgody kosztowej.");return result;
+}
 async function makeQuote(endpoint,payload,env){
-  if(!env.AI_QUOTES)throw new Error("Brak magazynu jednorazowych zgód AI (AI_QUOTES KV).");
   const amount=routeCost(endpoint,payload,env),token=crypto.randomUUID()+crypto.randomUUID(),quoteId=crypto.randomUUID();
   const record={endpoint,hash:await digest(payload),amount,currency:"PLN",quoteId};
-  await env.AI_QUOTES.put(token,JSON.stringify(record),{expirationTtl:300});
+  await quoteGuard(env,"issue",{token,record,ttlSeconds:300});
   const description=endpoint==="/api/ai/tts"?"Polski lektor · "+payload.text.length+" znaków":endpoint==="/api/ai/image"?"Generowanie obrazu AI":"Generowanie filmu AI · "+Math.max(1,Math.min(30,Number(payload?.scene?.seconds)||5))+" s";
   return {amount,currency:"PLN",description,quoteId,consentToken:token};
 }
 async function consumeQuote(request,endpoint,payload,env){
-  const token=request.headers.get("X-AI-Cost-Consent");
-  if(!token||!payload.costQuoteId||!env.AI_QUOTES)throw new Error("Brak ważnej jednorazowej zgody kosztowej.");
-  const raw=await env.AI_QUOTES.get(token);if(!raw)throw new Error("Zgoda kosztowa wygasła lub została już wykorzystana.");
-  await env.AI_QUOTES.delete(token);
-  const quote=JSON.parse(raw),clean=Object.fromEntries(Object.entries(payload).filter(([k])=>k!=="costQuoteId"));
+  const token=request.headers.get("X-AI-Cost-Consent"),clean=Object.fromEntries(Object.entries(payload).filter(([k])=>k!=="costQuoteId"));
+  if(!token||!payload.costQuoteId)throw new Error("Brak ważnej jednorazowej zgody kosztowej.");
+  const {record:quote}=await quoteGuard(env,"consume",{token});
   if(quote.endpoint!==endpoint||quote.quoteId!==payload.costQuoteId||quote.hash!==await digest(clean))throw new Error("Zgoda kosztowa nie dotyczy tego żądania.");
   const currentAmount=routeCost(endpoint,clean,env);if(currentAmount!==quote.amount)throw new Error("Cena usługi zmieniła się od czasu wyceny. Pobierz nową wycenę i potwierdź ją ponownie.");
   return quote;
@@ -110,12 +113,31 @@ async function runAssetProvider(endpoint,payload,env,quote){
   return new Response(bytes,{status:200,headers:{"Content-Type":type,"Content-Length":String(bytes.byteLength),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-DARK-AI-Quote-Id":quote.quoteId}});
 }
 
+export class AIQuoteGuard {
+  constructor(ctx){this.ctx=ctx;}
+  async fetch(request){
+    if(request.method!=="POST")return json({error:"Metoda niedozwolona."},405);
+    let body;try{body=await request.json();}catch{return json({error:"Nieprawidłowy JSON."},400);}
+    const pathname=new URL(request.url).pathname;
+    if(pathname==="/issue"){
+      if(typeof body.token!=="string"||!body.record||!Number.isInteger(body.ttlSeconds)||body.ttlSeconds<1||body.ttlSeconds>300)return json({error:"Nieprawidłowe dane wyceny."},400);
+      await this.ctx.storage.put("quote:"+body.token,{record:body.record,expiresAt:Date.now()+body.ttlSeconds*1000});return json({ok:true});
+    }
+    if(pathname==="/consume"){
+      if(typeof body.token!=="string")return json({error:"Brak tokenu zgody."},400);
+      let result=null;
+      await this.ctx.storage.transaction(async txn=>{const entry=await txn.get("quote:"+body.token);if(entry){await txn.delete("quote:"+body.token);if(entry.expiresAt>Date.now())result=entry.record;}});
+      return result?json({record:result}):json({error:"Zgoda kosztowa wygasła lub została już wykorzystana."},404);
+    }
+    return json({error:"Nie znaleziono endpointu."},404);
+  }
+}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), origin = request.headers.get("Origin"), corsHeaders = cors(origin, env);
     if (corsHeaders === null) return json({ error: "Origin nie jest dozwolony. Ustaw ALLOWED_ORIGIN w konfiguracji Worker." }, 403);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...corsHeaders, "Access-Control-Max-Age": "86400" } });
-    if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, service: "DARK AI", mode: "mock", paidProviderConfigured: false, paidProviderEnabled: false, assetProviders: Object.fromEntries(Object.entries(AI_ROUTES).map(([route,cfg])=>[route,!!(env[cfg.url]&&env[cfg.key]&&env[cfg.price]!==undefined)])), quoteStoreConfigured: !!env.AI_QUOTES }, 200, corsHeaders);
+    if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, service: "DARK AI", mode: "mock", paidProviderConfigured: false, paidProviderEnabled: false, assetProviders: Object.fromEntries(Object.entries(AI_ROUTES).map(([route,cfg])=>[route,!!(env[cfg.url]&&env[cfg.key]&&env[cfg.price]!==undefined)])), quoteStoreConfigured: !!env.AI_QUOTE_GUARD }, 200, corsHeaders);
     if (url.pathname === "/api/ai/quote" && request.method === "POST") {
       if(!authorized(request,env))return json({error:"Brak autoryzacji DARK AI."},401,corsHeaders);
       if(Number(request.headers.get("Content-Length")||0)>128000)return json({error:"Żądanie AI przekracza limit 128 KB."},413,corsHeaders);

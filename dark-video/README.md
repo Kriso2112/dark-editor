@@ -16,7 +16,7 @@ Open index.html in a modern browser for the editor/demo features. Service-worker
 - Audio-file selection and preview with saved music volume and fade-in/fade-out preferences; these are editor settings, not yet a final audio-rendering pipeline.
 - Splitting the script into editable scenes and an empty starter scene in manual mode.
 - Version 2 project model with import compatibility for version 1 JSON.
-- Local browser save/restore using localStorage.
+- Local browser save/restore using localStorage, plus a library of up to 20 saved project copies with open/delete actions.
 - Project JSON import/export, narration TXT export, and storyboard CSV export.
 - PWA manifest, SVG app icon, service worker, and offline shell caching on HTTPS/localhost.
 - Optional DARK AI API URL in the app, health check, and mock-only server generation. The app deliberately refuses to call a configured paid provider until a dedicated cost-consent screen exists.

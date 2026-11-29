@@ -95,3 +95,18 @@ Odpowiedź: surowy plik obrazu, np. `image/png` lub `image/jpeg`.
 ## Co pozostaje do wdrożenia po stronie serwera
 
 Ten kontrakt jest interfejsem integracyjnym. Nie oznacza, że dostawca TTS, obrazów lub wideo jest już podłączony. Potrzebne są: implementacja endpointów, wybór dostawców, bezpieczne sekrety, obsługa zadań długotrwałych wideo, limity i testy integracyjne. Dopiero po wdrożeniu tych elementów można potwierdzić działanie generowania w środowisku produkcyjnym.
+
+
+## DARK AI Worker configuration
+
+The Worker now implements these routes. The configured provider URL must accept the request JSON and return raw bytes synchronously:
+
+- `AI_TTS_URL`, `AI_TTS_API_KEY`, `AI_TTS_PRICE_PER_1000_CHARS_PLN`
+- `AI_IMAGE_URL`, `AI_IMAGE_API_KEY`, `AI_IMAGE_PRICE_PLN`
+- `AI_VIDEO_URL`, `AI_VIDEO_API_KEY`, `AI_VIDEO_PRICE_PER_SECOND_PLN`
+
+All provider URLs must use HTTPS. Configure `DARK_AI_ACCESS_TOKEN` as a Worker secret and bind a Cloudflare KV namespace as `AI_QUOTES`. The PWA sends the bearer token and one-time quote token. Quote tokens expire after five minutes, are tied to the exact route and payload, are consumed once, and the Worker rechecks the configured price immediately before calling the provider.
+
+The generic adapter accepts synchronous raw binary responses only: audio/mpeg, audio/wav or audio/ogg for TTS; image/png, image/jpeg or image/webp for images; video/mp4 or video/webm for video. Asynchronous video providers that return job IDs or JSON URLs require a vendor-specific adapter. The Worker does not select or configure a provider automatically.
+
+The render service separately exposes authenticated `POST /api/assets` for raw media uploads. The PWA uploads each scene image/video, generated scene voice and music file, then passes the returned asset IDs to `POST /api/render/jobs`. The renderer composes those assets into the final MP4, with scene-level subtitles and music fade/ducking controls. See [the render-service documentation](../render-service/README.md).

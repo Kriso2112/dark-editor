@@ -139,7 +139,7 @@ export default {
     const url = new URL(request.url), origin = request.headers.get("Origin"), corsHeaders = cors(origin, env);
     if (corsHeaders === null) return json({ error: "Origin nie jest dozwolony. Ustaw ALLOWED_ORIGIN w konfiguracji Worker." }, 403);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...corsHeaders, "Access-Control-Max-Age": "86400" } });
-    if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, service: "DARK AI", mode: "mock", paidProviderConfigured: false, paidProviderEnabled: false, assetProviders: Object.fromEntries(Object.entries(AI_ROUTES).map(([route,cfg])=>[route,!!(env[cfg.url]&&env[cfg.key]&&env[cfg.price]!==undefined)])), quoteStoreConfigured: !!env.AI_QUOTE_GUARD }, 200, corsHeaders);
+    if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, service: "DARK AI", mode: env.OPENAI_API_KEY && env.OPENAI_MODEL && env.ENABLE_PAID_AI === "true" ? "provider-ready" : "mock", paidProviderConfigured: !!(env.OPENAI_API_KEY && env.OPENAI_MODEL), paidProviderEnabled: env.ENABLE_PAID_AI === "true", assetProviders: Object.fromEntries(Object.entries(AI_ROUTES).map(([route,cfg])=>[route,!!(env[cfg.url]&&env[cfg.key]&&env[cfg.price]!==undefined)])), quoteStoreConfigured: !!env.AI_QUOTE_GUARD }, 200, corsHeaders);
     if (url.pathname === "/api/ai/quote" && request.method === "POST") {
       if(!authorized(request,env))return json({error:"Brak autoryzacji DARK AI."},401,corsHeaders);
       if(Number(request.headers.get("Content-Length")||0)>128000)return json({error:"Żądanie AI przekracza limit 128 KB."},413,corsHeaders);

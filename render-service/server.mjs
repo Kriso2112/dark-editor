@@ -190,7 +190,7 @@ async function render(input, onProgress = async () => {}) {
       const musicPath=path.join(JOBS_DIR,"assets",input.musicAssetId+"."+musicMeta.extension),vol=input.musicVolume,fadeIn=Math.min(input.musicFadeIn,timeline);
       finalArgs=["-y","-i",joined,"-i",subtitles,"-stream_loop","-1","-i",musicPath];
       const musicFx=[];if(fadeIn>0)musicFx.push("afade=t=in:st=0:d="+fadeIn);if(input.musicFadeOut>0)musicFx.push("afade=t=out:st="+fadeOut+":d="+Math.min(input.musicFadeOut,timeline));
-      filter="[0:a]volume="+input.voiceVolume+"[voice];[2:a]volume="+vol+(musicFx.length?","+musicFx.join(","):"")+"[music];[music][0:a]sidechaincompress=threshold=0.025:ratio=8:attack=20:release=300[ducked];[voice][ducked]amix=inputs=2:duration=first:dropout_transition=2[mix]";
+      filter="[0:a]asplit=2[voiceSource][sidechain];[voiceSource]volume="+input.voiceVolume+"[voice];[2:a]volume="+vol+(musicFx.length?","+musicFx.join(","):"")+"[music];[music][sidechain]sidechaincompress=threshold=0.025:ratio=8:attack=20:release=300[ducked];[voice][ducked]amix=inputs=2:duration=first:dropout_transition=2[mix]";
     }else{
       const ambience="aevalsrc=0.025*sin(2*PI*55*t)+0.012*sin(2*PI*82.41*t)+0.008*sin(2*PI*110*t):s=44100:d="+timeline;
       finalArgs=["-y","-i",joined,"-i",subtitles,"-f","lavfi","-i",ambience];

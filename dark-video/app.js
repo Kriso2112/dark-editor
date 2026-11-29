@@ -84,8 +84,33 @@ $("generate").addEventListener("click",create);$("testApi").addEventListener("cl
 document.querySelectorAll("[data-mode]").forEach(b=>b.addEventListener("click",()=>{mode=b.dataset.mode;updateMode();}));
 $("script").addEventListener("input",()=>{$("wordCount").textContent=wordCount($("script").value)+" słów";if(project){project.script=$("script").value;persistProject();}});
 $("scenes").addEventListener("input",e=>{const c=e.target.closest(".scene-card");if(c&&e.target.dataset.field){const s=project.scenes.find(x=>x.id===c.dataset.id);if(s){const field=e.target.dataset.field;if(field==="seconds")s.seconds=Math.max(1,Math.min(600,Number(e.target.value)||1));else s[field]=e.target.value;if(field==="title"){const title=c.querySelector(".scene-title");if(title)title.textContent=s.title;}if(field==="seconds"){const time=c.querySelector(".scene-time");if(time)time.firstChild.value=s.seconds;}persistProject();}}});
+$("scenes").addEventListener("change",e=>{
+  const card=e.target.closest(".scene-card");if(!card||!project)return;
+  const scene=project.scenes.find(x=>x.id===card.dataset.id);if(!scene)return;
+  if(e.target.matches("[data-media]")){
+    const file=e.target.files&&e.target.files[0];if(!file)return;
+    if(!file.type.startsWith("image/")&&!file.type.startsWith("video/")){notice("Wybierz plik obrazu lub wideo.",true);return;}
+    const previous=mediaUrls.get(scene.id);if(previous)URL.revokeObjectURL(previous.url);
+    const url=URL.createObjectURL(file);mediaUrls.set(scene.id,{url,type:file.type});
+    scene.mediaName=file.name;scene.mediaType=file.type;render();persistProject();
+    notice("Materiał dodany. Po ponownym otwarciu projektu trzeba wskazać plik ponownie.");
+  }
+});
 $("scenes").addEventListener("click",e=>{const b=e.target.closest("button[data-action]");if(!b||!project)return;const c=b.closest(".scene-card"),i=project.scenes.findIndex(s=>s.id===c.dataset.id);if(i<0)return;const a=b.dataset.action;if(a==="approve")project.scenes[i].approved=!project.scenes[i].approved;if(a==="delete"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);project.scenes.splice(i,1);}if(a==="clear-media"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);project.scenes[i].mediaName="";project.scenes[i].mediaType="";}if(a==="up"&&i>0)[project.scenes[i-1],project.scenes[i]]=[project.scenes[i],project.scenes[i-1]];if(a==="down"&&i<project.scenes.length-1)[project.scenes[i+1],project.scenes[i]]=[project.scenes[i],project.scenes[i+1]];render();persistProject();});
 $("saveProject").addEventListener("click",save);$("exportProject").addEventListener("click",download);$("exportScript").addEventListener("click",downloadScript);$("exportStoryboard").addEventListener("click",downloadStoryboard);$("importProject").addEventListener("change",e=>importFile(e.target.files[0]));$("editBrief").addEventListener("click",()=>$("createPanel").scrollIntoView({behavior:"smooth"}));
+$("splitScript").addEventListener("click",splitScriptIntoScenes);
+$("previewVoice").addEventListener("click",previewVoice);
+["voiceSelect","voiceRate","voiceVolume","musicVolume","musicFadeIn","musicFadeOut"].forEach(id=>$(id).addEventListener("change",updateAudioSettings));
+["voiceRate","voiceVolume","musicVolume","musicFadeIn","musicFadeOut"].forEach(id=>$(id).addEventListener("input",updateAudioSettings));
+$("musicFile").addEventListener("change",e=>{
+  const file=e.target.files&&e.target.files[0];if(!file)return;
+  if(!file.type.startsWith("audio/")){notice("Wybierz plik audio.",true);return;}
+  if(musicUrl)URL.revokeObjectURL(musicUrl);musicUrl=URL.createObjectURL(file);
+  $("musicPreview").src=musicUrl;$("musicPreview").hidden=false;$("musicFileName").textContent=file.name;
+  if(project){project.music.fileName=file.name;persistProject();}
+  notice("Podkład dodany do odsłuchu. Po ponownym otwarciu projektu wybierz plik ponownie.");
+});
+$("voiceRate").addEventListener("input",()=>$("voiceRateOut").textContent=Number($("voiceRate").value).toFixed(2)+"×");
 $("addScene").addEventListener("click",()=>{if(!project)return;project.scenes.push({id:"scene-new-"+Date.now(),title:"Nowa scena",narration:"Uzupełnij tekst tej sceny.",visual:"Dodaj opis potrzebnego ujęcia.",seconds:5,approved:false});render();persistProject();});
 
 function splitScriptIntoScenes(){

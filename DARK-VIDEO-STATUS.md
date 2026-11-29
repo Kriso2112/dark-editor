@@ -29,9 +29,9 @@ Pull request: https://github.com/Kriso2112/dark-editor/pull/16 (draft).
 
 ## Important limitations
 
-- The current video visuals are designed scene cards, not AI-generated images or video clips.
-- The current Polish narrator is synthetic eSpeak NG, not a natural neural voice.
-- The current audio bed is a generated ambient tone, not a finished licensed music score. Subtitles are currently generated from the Polish narration and embedded as a single MP4 subtitle track; standalone SRT/VTT export and fine-grained word-level timing are not implemented.
+- Without provider-generated or user-uploaded assets, the renderer uses designed scene cards. The render pipeline now accepts uploaded scene images and video clips, but no AI asset provider has been configured.
+- Without a generated TTS asset, the renderer falls back to synthetic eSpeak NG. The render pipeline accepts a per-scene uploaded neural TTS track, but no TTS provider has been configured.
+- Without an uploaded music file, the renderer uses its ambient fallback. Uploaded music can now be mixed with narration using gain, fades and sidechain ducking; no licensed music library is configured. Subtitles are currently generated from the Polish narration and embedded as a single MP4 subtitle track; standalone SRT/VTT export and fine-grained word-level timing are not implemented.
 - Script generation is still template/demo based unless the separately configured paid AI provider is enabled through a future cost-consent interface.
 - Rendering supports an asynchronous filesystem-backed queue with progress, retry from the beginning and MP4 download. It is single-instance/single-host; the filesystem lock is not distributed coordination. There is no cancellation, account-based authorization, distributed locking, resumable segment checkpointing or load/stress-test result. Completed/failed jobs are pruned after 7 days, with a 100-job cap. Long renders require persistent mounted storage.
 - The renderer has not been deployed. The new Compose profile and runbook prepare a private staging host; they do not deploy it or make the service publicly accessible.
@@ -99,7 +99,7 @@ This remains an editor workspace milestone, not a finished production service: A
 ## AI gateway and full media-to-render integration — 2026-11-29
 
 - Implemented authenticated DARK AI Worker proxy routes for Polish TTS, image and video binary outputs, plus `POST /api/ai/quote`.
-- Quotes are calculated server-side from explicit PLN rate variables. A short-lived token is stored in the `AI_QUOTE_GUARD KV` Durable Object, bound to the exact endpoint and payload hash, and deleted before provider invocation to prevent replay.
+- Quotes are calculated server-side from explicit PLN rate variables. A short-lived token is stored in the `AIQuoteGuard Durable Object `AI_QUOTE_GUARD`` Durable Object, bound to the exact endpoint and payload hash, and consumed atomically before provider invocation to prevent replay.
 - Added separate provider URL/API-key configuration for TTS, image and video. The Worker accepts synchronous raw binary responses only; asynchronous video providers still need a vendor-specific adapter.
 - Updated CORS to permit the cost-consent header. Provider credentials remain server-side; the PWA access token remains session-only.
 - Added authenticated binary asset upload to the render service. The PWA now uploads scene images/videos, per-scene neural voice audio and the selected music file before creating a render job.

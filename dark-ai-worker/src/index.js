@@ -76,10 +76,10 @@ function stablePayload(value){return JSON.stringify(value);}
 async function digest(value){const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(stablePayload(value)));return [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,"0")).join("");}
 function routeCost(endpoint,payload,env){
   const cfg=AI_ROUTES[endpoint];if(!cfg||!env[cfg.url]||!env[cfg.key])throw new Error("Ten dostawca AI nie jest skonfigurowany po stronie serwera.");
-  const providerUrl=new URL(env[cfg.url]);if(providerUrl.protocol!=="https:")throw new Error("Adres dostawcy AI musi używać HTTPS."); const unit=Number(env[cfg.price]);if(!Number.isFinite(unit)||unit<0)throw new Error("Brak prawidłowej stawki kosztowej dla tej usługi.");
-  if(endpoint==="/api/ai/tts"){if(typeof payload?.text!=="string"||!payload.text.trim()||payload.text.length>10000)throw new Error("Tekst lektora musi mieć od 1 do 10 000 znaków.");return Math.round((payload.text.length/1000*unit)*100)/100;}
-  if(endpoint==="/api/ai/image"){if(typeof payload?.prompt!=="string"||!payload.prompt.trim()||payload.prompt.length>4000)throw new Error("Opis obrazu musi mieć od 1 do 4 000 znaków.");return Math.round(unit*100)/100;}
-  if(endpoint==="/api/ai/video"){const seconds=Math.max(1,Math.min(30,Number(payload?.scene?.seconds)||5));if(typeof payload?.prompt!=="string"||!payload.prompt.trim()||payload.prompt.length>4000)throw new Error("Opis filmu musi mieć od 1 do 4 000 znaków.");return Math.round(seconds*unit*100)/100;}
+  const providerUrl=new URL(env[cfg.url]);if(providerUrl.protocol!=="https:")throw new Error("Adres dostawcy AI musi używać HTTPS."); if(env[cfg.price]===undefined||String(env[cfg.price]).trim()==="")throw new Error("Brak prawidłowej stawki kosztowej dla tej usługi.");const unit=Number(env[cfg.price]);if(!Number.isFinite(unit)||unit<0)throw new Error("Brak prawidłowej stawki kosztowej dla tej usługi.");const roundUp=value=>Math.ceil(value*100)/100;
+  if(endpoint==="/api/ai/tts"){if(typeof payload?.text!=="string"||!payload.text.trim()||payload.text.length>10000)throw new Error("Tekst lektora musi mieć od 1 do 10 000 znaków.");return roundUp(payload.text.length/1000*unit);}
+  if(endpoint==="/api/ai/image"){if(typeof payload?.prompt!=="string"||!payload.prompt.trim()||payload.prompt.length>4000)throw new Error("Opis obrazu musi mieć od 1 do 4 000 znaków.");return roundUp(unit);}
+  if(endpoint==="/api/ai/video"){const seconds=Math.max(1,Math.min(30,Number(payload?.scene?.seconds)||5));if(typeof payload?.prompt!=="string"||!payload.prompt.trim()||payload.prompt.length>4000)throw new Error("Opis filmu musi mieć od 1 do 4 000 znaków.");return roundUp(seconds*unit);}
   throw new Error("Nieobsługiwana usługa AI.");
 }
 async function quoteGuard(env,action,body){

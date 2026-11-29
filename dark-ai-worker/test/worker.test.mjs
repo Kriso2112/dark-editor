@@ -9,6 +9,7 @@ function makeQuoteGuard(){
     async put(key,value){values.set(key,value);},
     async get(key){return values.get(key);},
     async delete(key){values.delete(key);},
+    async list({prefix}){return new Map([...values].filter(([key])=>key.startsWith(prefix)));},
     async transaction(callback){return callback({get:async key=>values.get(key),delete:async key=>values.delete(key)});}
   };
   const instance=new AIQuoteGuard({storage});

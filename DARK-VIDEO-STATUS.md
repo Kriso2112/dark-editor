@@ -94,3 +94,19 @@ This remains an editor workspace milestone, not a finished production service: A
 - **Not yet production-complete:** the current DARK AI Worker has not yet implemented the new quote/TTS/image/video endpoints; the app controls will report an error until a backend implements the contract. No neural voice, AI image or AI video provider has been configured or called. No paid service or key has been started.
 - **Not yet integrated into final video render:** generated media and per-scene audio are persisted in the editor and can be mixed to a WAV file, but the existing MP4 renderer has not been changed to upload/use these binary assets. MP4 export remains outside this work session as previously requested.
 - The latest browser CI run for the new tests is still in progress; do not report the added tests as passed until GitHub Actions finishes.
+
+
+## AI gateway and full media-to-render integration — 2026-11-29
+
+- Implemented authenticated DARK AI Worker proxy routes for Polish TTS, image and video binary outputs, plus `POST /api/ai/quote`.
+- Quotes are calculated server-side from explicit PLN rate variables. A short-lived token is stored in the `AI_QUOTES` KV namespace, bound to the exact endpoint and payload hash, and deleted before provider invocation to prevent replay.
+- Added separate provider URL/API-key configuration for TTS, image and video. The Worker accepts synchronous raw binary responses only; asynchronous video providers still need a vendor-specific adapter.
+- Updated CORS to permit the cost-consent header. Provider credentials remain server-side; the PWA access token remains session-only.
+- Added authenticated binary asset upload to the render service. The PWA now uploads scene images/videos, per-scene neural voice audio and the selected music file before creating a render job.
+- The MP4 renderer now uses uploaded scene images or looping video clips; uses uploaded TTS audio instead of eSpeak when a scene voice asset is supplied; uses scene-specific subtitles; mixes the uploaded music under narration with volume, fade-in/fade-out and sidechain ducking. If no visual or voice asset is supplied, the legacy scene card and eSpeak fallback remain available.
+- Added integration tests for one-time quote use/replay protection and for composing an MP4 with uploaded image, voice audio and music.
+- CI now runs browser tests, DARK AI Worker tests and renderer/FFmpeg tests. FFmpeg and eSpeak NG are installed in the workflow.
+- **Not yet production-ready:** no Cloudflare KV binding, provider URL, provider key, price table, AI access token, renderer host or production secrets have been configured. No service has been deployed and no paid request has been made. The Worker cannot produce real assets until a supported provider is selected and configured.
+- **Provider adapter limitation:** current AI gateway expects providers to return raw binary output synchronously. A video provider that returns an asynchronous job ID or a JSON URL needs a dedicated adapter before it can be connected.
+- **Renderer operations limitation:** uploaded assets count against persistent renderer storage and currently have no automatic garbage collection. Keep the renderer private and monitor storage until a reviewed retention job is added.
+- The latest full CI run is pending/in progress; no new test pass is claimed until it finishes.

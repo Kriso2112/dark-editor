@@ -2,7 +2,7 @@
 "use strict";
 const $=id=>document.getElementById(id), KEY="darkVideoDemoProjectV1", LIBRARY_KEY="darkVideoProjectLibraryV1", API_KEY="darkVideoApiBaseV1", RENDER_KEY="darkVideoRenderBaseV1";
 let mode="auto", project=null, activeRenderJobId=null, renderToken=""; 
-const RENDER_JOB_KEY="darkVideoRenderJobV1"; const mediaUrls=new Map(); let musicUrl=""; let mediaDbPromise=null;
+const RENDER_JOB_KEY="darkVideoRenderJobV1"; const mediaUrls=new Map(); const generatedAudioUrls=new Map(); let musicUrl=""; let mediaDbPromise=null;
 function openMediaDb(){
   if(!("indexedDB" in window))return Promise.reject(new Error("Ta przeglądarka nie obsługuje lokalnego magazynu plików."));
   if(!mediaDbPromise)mediaDbPromise=new Promise((resolve,reject)=>{
@@ -57,6 +57,12 @@ async function restoreStoredMedia(){
         musicUrl=URL.createObjectURL(record.blob);
         $("musicPreview").src=musicUrl;$("musicPreview").hidden=false;
         $("musicFileName").textContent=record.name||project.music.fileName||"Podkład muzyczny";
+      }else if(record.slot.startsWith("tts:")){
+        const sceneId=record.slot.slice(4);
+        if(!project.scenes.some(item=>item.id===sceneId))continue;
+        const old=generatedAudioUrls.get(sceneId);if(old)URL.revokeObjectURL(old.url);
+        generatedAudioUrls.set(sceneId,{url:URL.createObjectURL(record.blob),blob:record.blob,name:record.name||"lektor.wav"});
+        sceneRestored=true;
       }else{
         const scene=project.scenes.find(item=>item.id===record.slot);
         if(!scene)continue;
@@ -132,7 +138,9 @@ function render(){
   $("scenes").innerHTML=project.scenes.map((s,i)=>{
     const media=mediaUrls.get(s.id);
     const preview=media?(media.type.startsWith("video/")?'<video class="media-preview" controls playsinline src="'+esc(media.url)+'"></video>':'<img class="media-preview" alt="Podgląd materiału sceny" src="'+esc(media.url)+'">'):'<div class="media-empty">'+(s.mediaName?'Plik zapisany w projekcie: '+esc(s.mediaName)+' — wybierz go ponownie po otwarciu projektu.':'Nie dodano jeszcze obrazu ani filmu.')+'</div>';
-    return '<article class="scene-card" data-id="'+esc(s.id)+'"><div class="scene-top"><span class="scene-number">'+String(i+1).padStart(2,"0")+'</span><span class="scene-title">'+esc(s.title)+'</span><span class="scene-time"><input type="number" data-field="seconds" min="1" max="600" step="1" value="'+s.seconds+'" aria-label="Czas sceny w sekundach"> s</span></div><div class="scene-body"><label>TYTUŁ SCENY</label><input data-field="title" maxlength="160" value="'+esc(s.title)+'" aria-label="Tytuł sceny"><label>TEKST LEKTORA</label><textarea data-field="narration" rows="3">'+esc(s.narration)+'</textarea><label>NAPISY NA EKRANIE</label><textarea data-field="subtitle" rows="2" placeholder="Tekst wyświetlany widzowi">'+esc(s.subtitle)+'</textarea><label>OPIS UJĘCIA</label><textarea data-field="visual" rows="2">'+esc(s.visual)+'</textarea><label>MATERIAŁ DO SCENY · ZDJĘCIE LUB WIDEO</label><input type="file" data-media accept="image/*,video/*"><div class="media-preview-wrap">'+preview+(s.mediaName?'<p class="media-name">'+esc(s.mediaName)+'</p>':'')+'</div><div class="scene-actions"><button data-action="approve">'+(s.approved?"✓ ZATWIERDZONA":"ZATWIERDŹ")+'</button><button data-action="up">↑ GÓRA</button><button data-action="down">↓ DÓŁ</button><button data-action="delete">USUŃ</button><button data-action="clear-media">USUŃ MATERIAŁ</button></div></div></article>';
+    const voice=generatedAudioUrls.get(s.id);
+    const voicePreview=voice?'<audio class="scene-voice-preview" controls src="'+esc(voice.url)+'"></audio>':'<p class="hint">Brak wygenerowanego pliku lektora dla tej sceny.</p>';
+    return '<article class="scene-card" data-id="'+esc(s.id)+'"><div class="scene-top"><span class="scene-number">'+String(i+1).padStart(2,"0")+'</span><span class="scene-title">'+esc(s.title)+'</span><span class="scene-time"><input type="number" data-field="seconds" min="1" max="600" step="1" value="'+s.seconds+'" aria-label="Czas sceny w sekundach"> s</span></div><div class="scene-body"><label>TYTUŁ SCENY</label><input data-field="title" maxlength="160" value="'+esc(s.title)+'" aria-label="Tytuł sceny"><label>TEKST LEKTORA</label><textarea data-field="narration" rows="3">'+esc(s.narration)+'</textarea><label>NAPISY NA EKRANIE</label><textarea data-field="subtitle" rows="2" placeholder="Tekst wyświetlany widzowi">'+esc(s.subtitle)+'</textarea><label>OPIS UJĘCIA</label><textarea data-field="visual" rows="2">'+esc(s.visual)+'</textarea><label>MATERIAŁ DO SCENY · ZDJĘCIE LUB WIDEO</label><input type="file" data-media accept="image/*,video/*"><div class="media-preview-wrap">'+preview+(s.mediaName?'<p class="media-name">'+esc(s.mediaName)+'</p>':'')+'</div><div class="ai-scene-actions"><button type="button" data-action="ai-image">✦ GENERUJ OBRAZ AI</button><button type="button" data-action="ai-video">▶ GENERUJ WIDEO AI</button></div><label>WYGNEROWANY LEKTOR SCENY</label>'+voicePreview+'<div class="scene-actions"><button data-action="approve">'+(s.approved?"✓ ZATWIERDZONA":"ZATWIERDŹ")+'</button><button data-action="up">↑ GÓRA</button><button data-action="down">↓ DÓŁ</button><button data-action="delete">USUŃ</button><button data-action="clear-media">USUŃ MATERIAŁ</button></div></div></article>';
   }).join("");
 }
 function getApiBase(){const value=$("apiUrl").value.trim();if(!value)return "";const url=new URL(value);if(url.protocol!=="https:"&&!(url.protocol==="http:"&&["localhost","127.0.0.1"].includes(url.hostname)))throw Error("Adres API musi używać HTTPS (wyjątek: localhost).");return url.href.replace(/\/+$/,"");}
@@ -208,12 +216,12 @@ $("scenes").addEventListener("change",e=>{
     notice("Materiał dodany. Po ponownym otwarciu projektu trzeba wskazać plik ponownie.");
   }
 });
-$("scenes").addEventListener("click",e=>{const b=e.target.closest("button[data-action]");if(!b||!project)return;const c=b.closest(".scene-card"),i=project.scenes.findIndex(s=>s.id===c.dataset.id);if(i<0)return;const a=b.dataset.action;if(a==="approve")project.scenes[i].approved=!project.scenes[i].approved;if(a==="delete"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);void removeStoredMedia(project.scenes[i].id);project.scenes.splice(i,1);}if(a==="clear-media"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);void removeStoredMedia(project.scenes[i].id);project.scenes[i].mediaName="";project.scenes[i].mediaType="";}if(a==="up"&&i>0)[project.scenes[i-1],project.scenes[i]]=[project.scenes[i],project.scenes[i-1]];if(a==="down"&&i<project.scenes.length-1)[project.scenes[i+1],project.scenes[i]]=[project.scenes[i],project.scenes[i+1]];render();persistProject();});
+$("scenes").addEventListener("click",e=>{const b=e.target.closest("button[data-action]");if(!b||!project)return;const c=b.closest(".scene-card"),i=project.scenes.findIndex(s=>s.id===c.dataset.id);if(i<0)return;const a=b.dataset.action;if(a==="ai-image"||a==="ai-video"){void generateSceneAsset(project.scenes[i],a.slice(3));return;}if(a==="approve")project.scenes[i].approved=!project.scenes[i].approved;if(a==="delete"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);void removeStoredMedia(project.scenes[i].id);project.scenes.splice(i,1);}if(a==="clear-media"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);void removeStoredMedia(project.scenes[i].id);project.scenes[i].mediaName="";project.scenes[i].mediaType="";}if(a==="up"&&i>0)[project.scenes[i-1],project.scenes[i]]=[project.scenes[i],project.scenes[i-1]];if(a==="down"&&i<project.scenes.length-1)[project.scenes[i+1],project.scenes[i]]=[project.scenes[i],project.scenes[i+1]];render();persistProject();});
 $("saveProject").addEventListener("click",save);
 $("openSavedProject").addEventListener("click",openSavedProject);
 $("deleteSavedProject").addEventListener("click",deleteSavedProject);$("exportProject").addEventListener("click",download);$("exportScript").addEventListener("click",downloadScript);$("exportStoryboard").addEventListener("click",downloadStoryboard);$("importProject").addEventListener("change",e=>importFile(e.target.files[0]));$("editBrief").addEventListener("click",()=>$("createPanel").scrollIntoView({behavior:"smooth"}));
 $("splitScript").addEventListener("click",splitScriptIntoScenes);
-$("previewVoice").addEventListener("click",previewVoice);
+$("previewVoice").addEventListener("click",previewVoice);$("generateNarration").addEventListener("click",generateAllNarration);$("mixAudio").addEventListener("click",mixNarrationAndMusic);
 ["voiceSelect","voiceRate","voiceVolume","musicVolume","musicFadeIn","musicFadeOut"].forEach(id=>$(id).addEventListener("change",updateAudioSettings));
 ["voiceRate","voiceVolume","musicVolume","musicFadeIn","musicFadeOut"].forEach(id=>$(id).addEventListener("input",updateAudioSettings));
 $("clearMusic").addEventListener("click",()=>{
@@ -240,6 +248,77 @@ function splitScriptIntoScenes(){
   if(!chunks.length){notice("Najpierw wpisz tekst scenariusza.",true);return;}
   project.scenes=chunks.map((text,i)=>({id:"split-"+Date.now()+"-"+i,title:"Scena "+(i+1),narration:text,subtitle:text,visual:"Uzupełnij opis ujęcia dla tej części.",seconds:Math.max(1,Math.floor((project.duration||60)/chunks.length)+(i<(project.duration||60)%chunks.length?1:0)),approved:false,mediaName:"",mediaType:""}));
   render();persistProject();notice("Podzielono scenariusz na "+chunks.length+" scen.");
+}
+async function apiBlob(endpoint,payload,expectedPrefix,maxBytes){
+  const base=getApiBase();if(!base)throw new Error("Najpierw wpisz adres serwera DARK AI w ustawieniach.");
+  const response=await fetch(base+endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  if(!response.ok){let detail="HTTP "+response.status;try{const data=await response.json();detail=data.error||data.message||detail;}catch(e){}throw new Error(detail);}
+  const blob=await response.blob();
+  if(!blob.type.startsWith(expectedPrefix))throw new Error("Serwer zwrócił nieprawidłowy typ pliku: "+(blob.type||"brak typu")+".");
+  if(!blob.size||blob.size>maxBytes)throw new Error("Plik ma nieprawidłowy rozmiar lub przekracza limit.");
+  return blob;
+}
+async function generateAllNarration(){
+  if(!project)return;
+  const scenes=project.scenes.filter(s=>s.narration.trim());
+  if(!scenes.length){notice("Uzupełnij tekst lektora w co najmniej jednej scenie.",true);return;}
+  const button=$("generateNarration");button.disabled=true;let done=0;
+  try{
+    for(const scene of scenes){
+      notice("Generowanie naturalnego polskiego lektora: "+(done+1)+"/"+scenes.length+"…");
+      const blob=await apiBlob("/api/ai/tts",{text:scene.narration,language:"pl-PL",voice:project.voice.providerVoice||"",style:project.tone||"mroczny",rate:Number(project.voice.rate)||1},"audio/",25*1024*1024);
+      const ext=blob.type.includes("mpeg")?"mp3":blob.type.includes("ogg")?"ogg":blob.type.includes("wav")?"wav":"audio";
+      const file=new File([blob],"lektor-"+scene.id+"."+ext,{type:blob.type});
+      await storeMediaFile("tts:"+scene.id,file);
+      const previous=generatedAudioUrls.get(scene.id);if(previous)URL.revokeObjectURL(previous.url);
+      generatedAudioUrls.set(scene.id,{url:URL.createObjectURL(blob),blob,name:file.name});done++;
+    }
+    render();persistProject();notice("Gotowe: wygenerowano "+done+" plików polskiego lektora. Możesz teraz wykonać miks.");
+  }catch(e){notice("Nie udało się wygenerować lektora ("+done+"/"+scenes.length+"): "+e.message,true);}
+  finally{button.disabled=false;}
+}
+function encodeWav(buffer){
+  const channels=buffer.numberOfChannels,length=buffer.length,rate=buffer.sampleRate,bytes=length*channels*2,view=new DataView(new ArrayBuffer(44+bytes));
+  const write=(offset,str)=>{for(let i=0;i<str.length;i++)view.setUint8(offset+i,str.charCodeAt(i));};
+  write(0,"RIFF");view.setUint32(4,36+bytes,true);write(8,"WAVE");write(12,"fmt ");view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,channels,true);view.setUint32(24,rate,true);view.setUint32(28,rate*channels*2,true);view.setUint16(32,channels*2,true);view.setUint16(34,16,true);write(36,"data");view.setUint32(40,bytes,true);
+  const data=Array.from({length:channels},(_,i)=>buffer.getChannelData(i));let offset=44;
+  for(let i=0;i<length;i++)for(let c=0;c<channels;c++){const sample=Math.max(-1,Math.min(1,data[c][i]));view.setInt16(offset,sample<0?sample*32768:sample*32767,true);offset+=2;}
+  return new Blob([view],{type:"audio/wav"});
+}
+async function mixNarrationAndMusic(){
+  if(!project)return;
+  const tracks=project.scenes.map(s=>({scene:s,asset:generatedAudioUrls.get(s.id)})).filter(x=>x.asset);
+  if(!tracks.length){notice("Najpierw wygeneruj pliki lektora dla scen.",true);return;}
+  if(!window.OfflineAudioContext){notice("Ta przeglądarka nie obsługuje miksowania audio. Użyj aktualnego Chrome.",true);return;}
+  const button=$("mixAudio");button.disabled=true;
+  try{
+    const Ctx=window.OfflineAudioContext||window.webkitOfflineAudioContext,decoded=[];
+    for(const item of tracks){const data=await item.asset.blob.arrayBuffer();const audio=await new (window.AudioContext||window.webkitAudioContext)().decodeAudioData(data.slice(0));decoded.push(audio);}
+    const totalVoice=decoded.reduce((sum,b)=>sum+b.duration,0),musicBlob=musicUrl?await (await fetch(musicUrl)).blob():null;
+    const musicBuffer=musicBlob?await new (window.AudioContext||window.webkitAudioContext)().decodeAudioData(await musicBlob.arrayBuffer()):null;
+    const duration=Math.max(1,totalVoice),sampleRate=44100,offline=new Ctx(2,Math.ceil(duration*sampleRate),sampleRate);
+    let cursor=0;
+    decoded.forEach((audio,i)=>{const source=offline.createBufferSource(),gain=offline.createGain();source.buffer=audio;gain.gain.value=Number(project.voice.volume??1);source.connect(gain);gain.connect(offline.destination);source.start(cursor);cursor+=audio.duration;});
+    if(musicBuffer){const source=offline.createBufferSource(),gain=offline.createGain();source.buffer=musicBuffer;source.loop=true;const volume=Math.max(0,Math.min(1,Number(project.music.volume)||0));const fadeIn=Math.min(Number(project.music.fadeIn)||0,duration/2),fadeOut=Math.min(Number(project.music.fadeOut)||0,duration/2);gain.gain.setValueAtTime(0,0);if(fadeIn>0)gain.gain.linearRampToValueAtTime(volume,fadeIn);else gain.gain.setValueAtTime(volume,0);if(fadeOut>0){gain.gain.setValueAtTime(volume,Math.max(fadeIn,duration-fadeOut));gain.gain.linearRampToValueAtTime(0,duration);}else gain.gain.setValueAtTime(volume,duration);source.connect(gain);gain.connect(offline.destination);source.start(0);source.stop(duration);}
+    const mixed=await offline.startRendering(),wav=encodeWav(mixed);downloadBlob(wav,"audio/wav","dark-video-mix-"+Date.now()+".wav");notice("Gotowy miks WAV: lektor w kolejności scen oraz muzyka z narastaniem i wyciszeniem.");
+  }catch(e){notice("Miksowanie nie powiodło się: "+e.message,true);}
+  finally{button.disabled=false;}
+}
+async function generateSceneAsset(scene,kind){
+  const button=$('scenes').querySelector('[data-id="'+CSS.escape(scene.id)+'"] [data-action="ai-'+kind+'"]');
+  if(button){button.disabled=true;button.textContent="GENEROWANIE…";}
+  try{
+    const prompt=scene.visual.trim()||scene.title+" — "+scene.narration;
+    if(!prompt.trim())throw new Error("Dodaj opis ujęcia lub tekst sceny.");
+    const blob=await apiBlob(kind==="image"?"/api/ai/image":"/api/ai/video",{prompt,scene:{title:scene.title,narration:scene.narration,seconds:scene.seconds},project:{title:project.title,format:project.format,tone:project.tone}} ,kind==="image"?"image/":"video/",kind==="image"?25*1024*1024:200*1024*1024);
+    const ext=blob.type.includes("png")?"png":blob.type.includes("jpeg")||blob.type.includes("jpg")?"jpg":blob.type.includes("webm")?"webm":blob.type.includes("quicktime")?"mov":"mp4";
+    const file=new File([blob],"ai-"+kind+"-"+scene.id+"."+ext,{type:blob.type});
+    await storeMediaFile(scene.id,file);
+    const old=mediaUrls.get(scene.id);if(old)URL.revokeObjectURL(old.url);
+    mediaUrls.set(scene.id,{url:URL.createObjectURL(blob),type:blob.type});scene.mediaName=file.name;scene.mediaType=blob.type;
+    render();persistProject();notice((kind==="image"?"Obraz":"Film")+" AI wygenerowany i przypisany do sceny „"+scene.title+"”.");
+  }catch(e){notice("Generowanie "+(kind==="image"?"obrazu":"filmu")+" AI nie powiodło się: "+e.message,true);}
+  finally{if(button&&button.isConnected){button.disabled=false;button.textContent=kind==="image"?"✦ GENERUJ OBRAZ AI":"▶ GENERUJ WIDEO AI";}}
 }
 function previewVoice(){
   if(!("speechSynthesis" in window)||!("SpeechSynthesisUtterance" in window)){notice("Ta przeglądarka nie obsługuje podglądu lektora. Ustawienia głosu zapisują się w projekcie.",true);return;}

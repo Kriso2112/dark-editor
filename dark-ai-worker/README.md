@@ -44,7 +44,7 @@ The Wrangler configuration includes the Durable Object binding and the first SQL
 
 1. Configure exact `ALLOWED_ORIGIN` for the deployed HTTPS PWA origin.
 2. Set `DARK_AI_ACCESS_TOKEN` as a strong Worker secret (generate a unique random value of at least 32 bytes).
-3. Configure the `AI_QUOTE_GUARD KV` Durable Object binding.
+3. Configure the `AIQuoteGuard` Durable Object binding named `AI_QUOTE_GUARD` from `wrangler.jsonc`.
 4. Configure only the providers you intend to use; add their HTTPS URLs, API secrets, and verified PLN price values.
 5. Keep all paid provider secrets on the server. Never place them in browser code or project JSON.
 6. Verify `GET /api/health` reports the expected adapter booleans and quote storage.
@@ -63,4 +63,4 @@ From the repository root run `npm run test:dark-ai`.
 - The generic adapter expects synchronous raw-file responses. Providers with asynchronous video jobs, JSON-wrapped URLs, callbacks, or vendor-specific payload formats require a dedicated adapter.
 - Quote correctness depends on the configured provider price values. The Worker cannot independently verify a vendor's invoice.
 - Paid script generation at `/api/generate` remains disabled in the PWA until its own exact quote-and-consent flow is implemented.
-- Generated binary assets still need to be uploaded to the render service and incorporated into final MP4 output; the Worker does not render films.
+- Binary scene, voice and music assets are uploaded to the separate render service and incorporated into final MP4 output; the Worker does not render films.

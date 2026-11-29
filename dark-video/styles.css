@@ -11,3 +11,5 @@
 .scene-body input[type="file"]{width:100%;color:#aaa;font-size:11px;margin:6px 0}
 .scene-body textarea[data-field="subtitle"],.scene-body textarea[data-field="visual"]{min-height:44px}
 #voiceSample{margin-bottom:8px}
+
+.media-name{margin:6px 0;color:#c9b17e;font-size:10px;overflow-wrap:anywhere}

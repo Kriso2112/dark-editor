@@ -123,7 +123,8 @@ export default {
     if (AI_ROUTES[url.pathname] && request.method === "POST") {
       if(!authorized(request,env))return json({error:"Brak autoryzacji DARK AI."},401,corsHeaders);
       let payload;try{payload=await request.json();}catch{return json({error:"Nieprawidłowy JSON zadania AI."},400,corsHeaders);}
-      try{const quote=await consumeQuote(request,url.pathname,payload,env);return await runAssetProvider(url.pathname,payload,env,quote);}catch(error){return json({error:error.message||"Nie udało się wygenerować materiału AI."},402,corsHeaders);}
+      let quote;try{quote=await consumeQuote(request,url.pathname,payload,env);}catch(error){return json({error:error.message||"Nieprawidłowa zgoda kosztowa."},402,corsHeaders);}
+      try{return await runAssetProvider(url.pathname,payload,env,quote);}catch(error){return json({error:error.message||"Dostawca AI nie wygenerował pliku."},502,corsHeaders);}
     }
     if (url.pathname !== "/api/generate" || request.method !== "POST") return json({ error: "Nie znaleziono endpointu." }, 404, corsHeaders);
     const length = Number(request.headers.get("Content-Length") || 0);

@@ -226,3 +226,40 @@ test("accepts an image attachment and remembers its filename", async ({ page }) 
   await page.reload();
   await expect(page.locator("#scenes .scene-card").first().locator(".media-empty")).toContainText("kadr-test.png");
 });
+
+test("manual mode stays local even when a DARK AI URL is configured", async ({ page }) => {
+  await page.route("https://api.example.test/api/**", route => route.fulfill({ status: 500, json: { error: "API must not be called in manual mode" } }));
+  await page.locator(".api-settings").nth(0).locator("summary").click();
+  await page.locator("#apiUrl").fill("https://api.example.test");
+  await page.locator("#topic").fill("Projekt ręczny bez API");
+  await page.locator('[data-mode="manual"]').click();
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await expect(page.locator("#workspace")).toBeVisible();
+  await expect(page.locator("#scenes .scene-card")).toHaveCount(1);
+  await expect(page.locator("#scenes .scene-card").first().locator('[data-field="narration"]')).toHaveValue("");
+});
+
+test("automatic scene durations add up to the requested film length", async ({ page }) => {
+  await page.locator("#topic").fill("Film trzydziestosekundowy");
+  await page.locator("#duration").selectOption("30");
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  const durations = await page.locator('#scenes [data-field="seconds"]').evaluateAll(nodes => nodes.map(node => Number(node.value)));
+  expect(durations.reduce((sum,value)=>sum+value,0)).toBe(30);
+});
+
+test("storyboard CSV includes subtitles and selected media filenames", async ({ page }) => {
+  await page.locator("#topic").fill("Eksport napisów i materiałów");
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  const first = page.locator("#scenes .scene-card").first();
+  await first.locator('[data-field="subtitle"]').fill("Ważny napis");
+  await first.locator('[data-media]').setInputFiles({ name: "plansza.png", mimeType: "image/png", buffer: Buffer.from("fake-image") });
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "STORYBOARD CSV ↓" }).click();
+  const download = await downloadPromise;
+  const file = await download.path();
+  const fs = require("fs");
+  const csv = fs.readFileSync(file, "utf8");
+  expect(csv).toContain("Napisy ekranowe");
+  expect(csv).toContain("Ważny napis");
+  expect(csv).toContain("plansza.png");
+});

@@ -4,6 +4,13 @@ const { pathToFileURL } = require("url");
 
 const appUrl = pathToFileURL(path.resolve(__dirname, "../dark-video/index.html")).href;
 
+const aiApiCors = { "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Methods":"POST, OPTIONS", "Access-Control-Allow-Headers":"Content-Type, Authorization, X-AI-Cost-Consent" };
+async function fulfillAiApi(route,response){
+  if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers:aiApiCors});
+  return route.fulfill({...response,headers:{...aiApiCors,...(response.headers||{})}});
+}
+
+
 test.beforeEach(async ({ page }) => {
   await page.goto(appUrl);
 });
@@ -84,9 +91,9 @@ test("updates the word count correctly for ordinary text", async ({ page }) => {
 test("checks a configured DARK AI API in mock mode", async ({ page }) => {
   await page.route("https://api.example.test/api/health", route => route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json: { ok: true, mode: "mock", paidProviderEnabled: false } }));
   await page.locator(".api-settings").nth(0).locator("summary").click();
-  await page.locator("#apiUrl").fill(await page.evaluate(() => location.origin));
+  await page.locator("#apiUrl").fill("https://api.example.test");
   await page.getByRole("button", { name: "SPRAWDŹ POŁĄCZENIE" }).click();
-  await expect(page.locator("#notice")).toContainText("tryb testowy bez opłat");
+  await expect(page.locator("#notice")).toContainText("Scenariusz działa obecnie na szablonie demonstracyjnym");
 });
 
 test("uses the DARK AI mock API and refuses paid provider mode", async ({ page }) => {
@@ -97,7 +104,7 @@ test("uses the DARK AI mock API and refuses paid provider mode", async ({ page }
     return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json: { mode: "mock", project: { version: 1, title: "Test API", duration: 60, format: "16:9", mode: "auto", script: "Scenariusz z API.", scenes: [{ id: "api-1", title: "Otwarcie", narration: "Tekst sceny", visual: "Kadr testowy", seconds: 60, approved: false }] } } });
   });
   await page.locator(".api-settings").nth(0).locator("summary").click();
-  await page.locator("#apiUrl").fill(await page.evaluate(() => location.origin));
+  await page.locator("#apiUrl").fill("https://api.example.test");
   await page.locator("#topic").fill("Test API");
   await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
   await expect(page.locator("#projectTitle")).toHaveText("Test API");
@@ -107,7 +114,7 @@ test("uses the DARK AI mock API and refuses paid provider mode", async ({ page }
 test("blocks a paid DARK AI provider until the app has a consent flow", async ({ page }) => {
   await page.route("https://api.example.test/api/health", route => route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json: { ok: true, mode: "provider-ready" } }));
   await page.locator(".api-settings").nth(0).locator("summary").click();
-  await page.locator("#apiUrl").fill(await page.evaluate(() => location.origin));
+  await page.locator("#apiUrl").fill("https://api.example.test");
   await page.locator("#topic").fill("Test płatnego AI");
   await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
   await expect(page.locator("#notice")).toContainText("blokuje go do czasu wdrożenia ekranu zgody");
@@ -232,7 +239,7 @@ test("accepts an image attachment and remembers its filename", async ({ page }) 
 test("manual mode stays local even when a DARK AI URL is configured", async ({ page }) => {
   await page.route("https://api.example.test/api/**", route => route.fulfill({ status: 500, json: { error: "API must not be called in manual mode" } }));
   await page.locator(".api-settings").nth(0).locator("summary").click();
-  await page.locator("#apiUrl").fill(await page.evaluate(() => location.origin));
+  await page.locator("#apiUrl").fill("https://api.example.test");
   await page.locator("#topic").fill("Projekt ręczny bez API");
   await page.locator('[data-mode="manual"]').click();
   await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
@@ -316,19 +323,19 @@ test("removes a saved copy from the project library", async ({ page }) => {
 
 test("generates and stores an AI image only after a quoted cost is confirmed", async ({ page }) => {
   let consentHeader = "";
-  await page.route("**/api/ai/quote", route => route.fulfill({
+  await page.route("**/api/ai/quote", route => fulfillAiApi(route,{
     status: 200, contentType: "application/json",
     body: JSON.stringify({ amount: 0.25, currency: "PLN", description: "Obraz testowy", quoteId: "quote-image-1", consentToken: "one-time-consent" })
   }));
   await page.route("**/api/ai/image", async route => {
     consentHeader = route.request().headers()["x-ai-cost-consent"] || "";
-    await route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0]) });
+    await fulfillAiApi(route,{ status: 200, contentType: "image/png", body: Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0]) });
   });
   page.on("dialog", dialog => dialog.accept());
   await page.locator(".api-settings").nth(0).locator("summary").click();
   await page.locator("#topic").fill("AI obraz testowy");
   await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
-  await page.locator("#apiUrl").fill(await page.evaluate(() => location.origin));
+  await page.locator("#apiUrl").fill("https://api.example.test");
   await page.locator("#aiAccessToken").fill("test-ai-token");
   const first = page.locator("#scenes .scene-card").first();
   await first.locator('[data-field="visual"]').fill("Mroczny, filmowy kadr starego zamku");
@@ -340,12 +347,12 @@ test("generates and stores an AI image only after a quoted cost is confirmed", a
 
 test("does not call an AI provider when the server cannot provide a cost quote", async ({ page }) => {
   let generationCalled = false;
-  await page.route("**/api/ai/quote", route => route.fulfill({ status: 503, body: "quote service unavailable" }));
-  await page.route("**/api/ai/image", route => { generationCalled = true; return route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from([1,2,3]) }); });
+  await page.route("**/api/ai/quote", route => fulfillAiApi(route,{ status: 503, body: "quote service unavailable" }));
+  await page.route("**/api/ai/image", route => { generationCalled = true; return fulfillAiApi(route,{ status: 200, contentType: "image/png", body: Buffer.from([1,2,3]) }); });
   await page.locator(".api-settings").nth(0).locator("summary").click();
   await page.locator("#topic").fill("AI bez wyceny");
   await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
-  await page.locator("#apiUrl").fill(await page.evaluate(() => location.origin));
+  await page.locator("#apiUrl").fill("https://api.example.test");
   await page.locator("#aiAccessToken").fill("test-ai-token");
   await page.locator("#scenes .scene-card").first().locator('[data-action="ai-image"]').click();
   await expect(page.locator("#notice")).toContainText("nie podał wyceny");
@@ -353,18 +360,18 @@ test("does not call an AI provider when the server cannot provide a cost quote",
 });
 
 test("generates separate Polish narration audio files for scenes through the configured provider", async ({ page }) => {
-  await page.route("**/api/ai/quote", route => route.fulfill({
+  await page.route("**/api/ai/quote", route => fulfillAiApi(route,{
     status: 200, contentType: "application/json",
     body: JSON.stringify({ amount: 0, currency: "PLN", description: "Darmowy test", quoteId: "quote-tts-1", consentToken: "free-test-consent" })
   }));
-  await page.route("**/api/ai/tts", route => route.fulfill({
+  await page.route("**/api/ai/tts", route => fulfillAiApi(route,{
     status: 200, contentType: "audio/wav",
     body: Buffer.from([82,73,70,70,36,0,0,0,87,65,86,69,102,109,116,32,16,0,0,0,1,0,1,0,68,172,0,0,136,88,1,0,2,0,16,0,100,97,116,97,0,0,0,0])
   }));
   await page.locator(".api-settings").nth(0).locator("summary").click();
   await page.locator("#topic").fill("Test polskiego lektora");
   await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
-  await page.locator("#apiUrl").fill(await page.evaluate(() => location.origin));
+  await page.locator("#apiUrl").fill("https://api.example.test");
   await page.locator("#aiAccessToken").fill("test-ai-token");
   await page.getByRole("button", { name: /GENERUJ NATURALNEGO POLSKIEGO LEKTORA/ }).click();
   await expect(page.locator("#notice")).toContainText("wygenerowano 4 plików polskiego lektora");

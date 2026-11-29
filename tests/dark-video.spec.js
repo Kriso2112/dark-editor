@@ -21,7 +21,7 @@ test("creates a storyboard and allows scene editing", async ({ page }) => {
   await expect(page.locator("#workspace")).toBeVisible();
   await expect(page.locator("#scenes .scene-card")).toHaveCount(4);
   await page.locator("#scenes .scene-card").first().locator('[data-field="narration"]').fill("Mój poprawiony tekst sceny.");
-  await expect(page.locator("#scenes .scene-card").first().locator("textarea")).toHaveValue("Mój poprawiony tekst sceny.");
+  await expect(page.locator("#scenes .scene-card").first().locator('[data-field="narration"]')).toHaveValue("Mój poprawiony tekst sceny.");
 });
 
 test("saves and restores the current project in browser storage", async ({ page }) => {

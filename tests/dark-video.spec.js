@@ -287,3 +287,28 @@ test("clears the selected music file and its saved metadata", async ({ page }) =
   await page.locator("#musicFile").setInputFiles({ name: "do-usuniecia.mp3", mimeType: "audio/mpeg", buffer: Buffer.from([0x49,0x44,0x33]) });
   await expect(page.locator("#musicFileName")).toHaveText("do-usuniecia.mp3");
 });
+
+test("saves multiple projects in the local library and opens an earlier project", async ({ page }) => {
+  await page.locator("#topic").fill("Pierwszy projekt biblioteki");
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await page.locator("#script").fill("Scenariusz pierwszego projektu.");
+  await page.getByRole("button", { name: "ZAPISZ PROJEKT" }).click();
+  const firstId = await page.locator("#savedProjects option").filter({ hasText: "Pierwszy projekt biblioteki" }).getAttribute("value");
+  await page.locator("#topic").fill("Drugi projekt biblioteki");
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await page.getByRole("button", { name: "ZAPISZ PROJEKT" }).click();
+  await page.locator("#savedProjects").selectOption(firstId);
+  await page.getByRole("button", { name: "OTWÓRZ PROJEKT" }).click();
+  await expect(page.locator("#projectTitle")).toHaveText("Pierwszy projekt biblioteki");
+  await expect(page.locator("#script")).toHaveValue("Scenariusz pierwszego projektu.");
+});
+
+test("removes a saved copy from the project library", async ({ page }) => {
+  await page.locator("#topic").fill("Projekt do usunięcia");
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await page.getByRole("button", { name: "ZAPISZ PROJEKT" }).click();
+  await expect(page.locator("#savedProjects option")).toHaveCount(1);
+  await page.getByRole("button", { name: "USUŃ Z BIBLIOTEKI" }).click();
+  await expect(page.locator("#savedProjects option")).toHaveCount(1);
+  await expect(page.locator("#savedProjects")).toHaveValue("");
+});

@@ -271,7 +271,7 @@ async function generateAllNarration(){
   try{
     for(const scene of scenes){
       notice("Generowanie naturalnego polskiego lektora: "+(done+1)+"/"+scenes.length+"…");
-      const blob=await apiBlob("/api/ai/tts",{text:scene.narration,language:"pl-PL",voice:project.voice.providerVoice||project.voice.name||"",style:project.tone||"mroczny",rate:Number(project.voice.rate)||1},"audio/",25*1024*1024);
+      const blob=await apiBlob("/api/ai/tts",{text:scene.narration,language:"pl-PL",voice:project.voice.providerVoice||"",style:project.tone||"mroczny",rate:Number(project.voice.rate)||1},"audio/",25*1024*1024);
       const ext=blob.type.includes("mpeg")?"mp3":blob.type.includes("ogg")?"ogg":blob.type.includes("wav")?"wav":"audio";
       const file=new File([blob],"lektor-"+scene.id+"."+ext,{type:blob.type});
       await storeMediaFile("tts:"+scene.id,file);

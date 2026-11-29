@@ -326,10 +326,10 @@ test("generates and stores an AI image only after a quoted cost is confirmed", a
   });
   page.on("dialog", dialog => dialog.accept());
   await page.locator(".api-settings").nth(0).locator("summary").click();
-  await page.locator("#apiUrl").fill("https://api.example.test");
-  await page.locator("#aiAccessToken").fill("test-ai-token");
   await page.locator("#topic").fill("AI obraz testowy");
   await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await page.locator("#apiUrl").fill("https://api.example.test");
+  await page.locator("#aiAccessToken").fill("test-ai-token");
   const first = page.locator("#scenes .scene-card").first();
   await first.locator('[data-field="visual"]').fill("Mroczny, filmowy kadr starego zamku");
   await first.locator('[data-action="ai-image"]').click();
@@ -343,10 +343,10 @@ test("does not call an AI provider when the server cannot provide a cost quote",
   await page.route("https://api.example.test/api/ai/quote", route => route.fulfill({ status: 503, body: "quote service unavailable" }));
   await page.route("https://api.example.test/api/ai/image", route => { generationCalled = true; return route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from([1,2,3]) }); });
   await page.locator(".api-settings").nth(0).locator("summary").click();
-  await page.locator("#apiUrl").fill("https://api.example.test");
-  await page.locator("#aiAccessToken").fill("test-ai-token");
   await page.locator("#topic").fill("AI bez wyceny");
   await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await page.locator("#apiUrl").fill("https://api.example.test");
+  await page.locator("#aiAccessToken").fill("test-ai-token");
   await page.locator("#scenes .scene-card").first().locator('[data-action="ai-image"]').click();
   await expect(page.locator("#notice")).toContainText("nie podał wyceny");
   expect(generationCalled).toBe(false);
@@ -362,10 +362,10 @@ test("generates separate Polish narration audio files for scenes through the con
     body: Buffer.from([82,73,70,70,36,0,0,0,87,65,86,69,102,109,116,32,16,0,0,0,1,0,1,0,68,172,0,0,136,88,1,0,2,0,16,0,100,97,116,97,0,0,0,0])
   }));
   await page.locator(".api-settings").nth(0).locator("summary").click();
-  await page.locator("#apiUrl").fill("https://api.example.test");
-  await page.locator("#aiAccessToken").fill("test-ai-token");
   await page.locator("#topic").fill("Test polskiego lektora");
   await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await page.locator("#apiUrl").fill("https://api.example.test");
+  await page.locator("#aiAccessToken").fill("test-ai-token");
   await page.getByRole("button", { name: /GENERUJ NATURALNEGO POLSKIEGO LEKTORA/ }).click();
   await expect(page.locator("#notice")).toContainText("wygenerowano 4 plików polskiego lektora");
   await expect(page.locator("#scenes .scene-voice-preview")).toHaveCount(4);

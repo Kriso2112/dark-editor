@@ -28,7 +28,8 @@ if(base){
   }catch(e){notice("Błąd połączenia z DARK AI API: "+(e.message||"spróbuj ponownie."),true);return;}
 }
 const scenes=Array.from({length:mode==="manual"?1:count},(_,i)=>{const b=plan[i%plan.length];return{id:"scene-"+(i+1)+"-"+Date.now(),title:i===0?"Otwarcie: "+b[0]:b[0],narration:i===0?"Wyobraź sobie, że "+topic.charAt(0).toLowerCase()+topic.slice(1)+". "+tones[$("tone").value]:b[1]+" Temat tej sceny: "+topic,subtitle:b[0],visual:(visuals[category]||visuals.wiedza)[i%5],seconds:Math.max(5,Math.round(duration/count)),approved:false,mediaName:"",mediaType:""};});
-project={version:2,title:topic,category,duration,format:$("format").value,tone:$("tone").value,mode,voice:{name:"",rate:1,volume:1},music:{volume:0.22,fadeIn:2,fadeOut:3,fileName:""},createdAt:new Date().toISOString(),script:"Czy zastanawiałeś się kiedyś nad tym: "+topic+"?\n\n"+tones[$("tone").value]+"\n\n"+scenes.map((s,i)=>(i+1)+". "+s.title+"\n"+s.narration).join("\n\n")+"\n\nTo dopiero początek. W kolejnej części przyjrzymy się temu jeszcze dokładniej.",scenes};
+if(mode==="manual"){scenes.splice(0,scenes.length,{id:"manual-"+Date.now(),title:"Scena 1",narration:"",subtitle:"",visual:"",seconds:duration,approved:false,mediaName:"",mediaType:""});}
+project={version:2,title:topic,category,duration,format:$("format").value,tone:$("tone").value,mode,voice:{name:"",rate:1,volume:1},music:{volume:0.22,fadeIn:2,fadeOut:3,fileName:""},createdAt:new Date().toISOString(),script:mode==="manual"?"":"Czy zastanawiałeś się kiedyś nad tym: "+topic+"?\n\n"+tones[$("tone").value]+"\n\n"+scenes.map((s,i)=>(i+1)+". "+s.title+"\n"+s.narration).join("\n\n")+"\n\nTo dopiero początek. W kolejnej części przyjrzymy się temu jeszcze dokładniej.",scenes};
 render();persistProject();notice("Gotowe! Przygotowano szkic scenariusza i storyboardu. To lokalny szablon demonstracyjny, nie wynik modelu AI.");$("workspace").hidden=false;$("workspace").scrollIntoView({behavior:"smooth",block:"start"});
 }
 function normaliseProject(data){
@@ -136,6 +137,7 @@ function loadVoices(){
   if(previous&&voices.some(v=>v.name===previous))select.value=previous;
 }
 function updateAudioSettings(){
+  $("musicPreview").volume=Number($("musicVolume").value);
   if(!project)return;project.voice={name:$("voiceSelect").value,rate:Number($("voiceRate").value),volume:Number($("voiceVolume").value)};
   project.music={...project.music,volume:Number($("musicVolume").value),fadeIn:Number($("musicFadeIn").value),fadeOut:Number($("musicFadeOut").value)};
   persistProject();

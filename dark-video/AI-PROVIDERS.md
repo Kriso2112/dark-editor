@@ -90,7 +90,7 @@ Odpowiedź: surowy plik obrazu, np. `image/png` lub `image/jpeg`.
 - Wygenerowany obraz lub klip jest przypisywany do konkretnej sceny i zapisywany w IndexedDB przeglądarki.
 - Plik lektora jest zapisywany osobno dla każdej sceny; aplikacja odtwarza go w podglądzie i zachowuje po ponownym otwarciu projektu w tej samej przeglądarce.
 - Miksowanie WAV odbywa się lokalnie w przeglądarce: lektor jest układany w kolejności scen, a muzyka otrzymuje ustawioną głośność, fade-in i fade-out.
-- Pliki lokalne nie są automatycznie dostępne na innym urządzeniu ani po wyczyszczeniu danych witryny. Przed produkcyjnym renderem backend musi otrzymać rzeczywiste pliki, nie tylko nazwy zapisane w JSON.
+- Pliki lokalne nie są automatycznie dostępne na innym urządzeniu ani po wyczyszczeniu danych witryny. Przed renderem PWA przesyła rzeczywiste pliki przez uwierzytelniony endpoint renderera `/api/assets`; manifest zawiera identyfikatory zapisanych materiałów, nie same nazwy.
 
 ## Co pozostaje do wdrożenia po stronie serwera
 
@@ -105,7 +105,7 @@ The Worker now implements these routes. The configured provider URL must accept 
 - `AI_IMAGE_URL`, `AI_IMAGE_API_KEY`, `AI_IMAGE_PRICE_PLN`
 - `AI_VIDEO_URL`, `AI_VIDEO_API_KEY`, `AI_VIDEO_PRICE_PER_SECOND_PLN`
 
-All provider URLs must use HTTPS. Configure `DARK_AI_ACCESS_TOKEN` as a Worker secret and bind a Cloudflare Durable Object as `AI_QUOTE_GUARD KV`. The PWA sends the bearer token and one-time quote token. Quote tokens expire after five minutes, are tied to the exact route and payload, are consumed once, and the Worker rechecks the configured price immediately before calling the provider.
+All provider URLs must use HTTPS. Configure `DARK_AI_ACCESS_TOKEN` as a Worker secret and bind the `AIQuoteGuard` Cloudflare Durable Object as `AI_QUOTE_GUARD`. The PWA sends the bearer token and one-time quote token. Quote tokens expire after five minutes, are tied to the exact route and payload, are consumed once, and the Worker rechecks the configured price immediately before calling the provider.
 
 The generic adapter accepts synchronous raw binary responses only: audio/mpeg, audio/wav or audio/ogg for TTS; image/png, image/jpeg or image/webp for images; video/mp4 or video/webm for video. Asynchronous video providers that return job IDs or JSON URLs require a vendor-specific adapter. The Worker does not select or configure a provider automatically.
 

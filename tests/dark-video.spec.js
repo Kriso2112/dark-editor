@@ -174,3 +174,55 @@ test("queues an MP4 render, shows completion and downloads the finished file", a
   expect(download.suggestedFilename()).toMatch(/^dark-video-.*\.mp4$/);
   await expect(page.locator("#notice")).toContainText("Pobieranie gotowego filmu rozpoczęte");
 });
+
+test("edits and restores subtitles and scene visual descriptions", async ({ page }) => {
+  await page.locator("#topic").fill("Test napisów");
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  const first = page.locator("#scenes .scene-card").first();
+  await first.locator('[data-field="subtitle"]').fill("Napis widoczny na ekranie");
+  await first.locator('[data-field="visual"]').fill("Zbliżenie na stary dokument");
+  await page.reload();
+  const restored = page.locator("#scenes .scene-card").first();
+  await expect(restored.locator('[data-field="subtitle"]')).toHaveValue("Napis widoczny na ekranie");
+  await expect(restored.locator('[data-field="visual"]')).toHaveValue("Zbliżenie na stary dokument");
+});
+
+test("supports manual mode with an empty starter scene", async ({ page }) => {
+  await page.locator("#topic").fill("Ręczny projekt");
+  await page.locator('[data-mode="manual"]').click();
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await expect(page.locator("#scenes .scene-card")).toHaveCount(1);
+  await expect(page.locator("#scenes .scene-card").first().locator('[data-field="narration"]')).toHaveValue("");
+  await expect(page.locator("#script")).toHaveValue("");
+});
+
+test("splits a script into editable scenes", async ({ page }) => {
+  await page.locator("#topic").fill("Podział scenariusza");
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await page.locator("#script").fill("Pierwsza część.\n\nDruga część.\n\nTrzecia część.");
+  await page.getByRole("button", { name: "PODZIEL SCENARIUSZ" }).click();
+  await expect(page.locator("#scenes .scene-card")).toHaveCount(3);
+  await expect(page.locator("#scenes .scene-card").nth(1).locator('[data-field="narration"]')).toHaveValue("Druga część.");
+});
+
+test("stores voice and music settings in the project", async ({ page }) => {
+  await page.locator("#topic").fill("Ustawienia dźwięku");
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await page.locator("#voiceRate").fill("1.2");
+  await page.locator("#voiceVolume").fill("0.8");
+  await page.locator("#musicVolume").fill("0.3");
+  await page.reload();
+  await expect(page.locator("#voiceRate")).toHaveValue("1.2");
+  await expect(page.locator("#voiceVolume")).toHaveValue("0.8");
+  await expect(page.locator("#musicVolume")).toHaveValue("0.3");
+});
+
+test("accepts an image attachment and remembers its filename", async ({ page }) => {
+  await page.locator("#topic").fill("Materiały scen");
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  const first = page.locator("#scenes .scene-card").first();
+  await first.locator('[data-media]').setInputFiles({ name: "kadr-test.png", mimeType: "image/png", buffer: Buffer.from("fake-image") });
+  await expect(first.locator(".media-empty")).toContainText("kadr-test.png");
+  await page.reload();
+  await expect(page.locator("#scenes .scene-card").first().locator(".media-empty")).toContainText("kadr-test.png");
+});

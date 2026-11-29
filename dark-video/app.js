@@ -180,8 +180,8 @@ function deleteSavedProject(){
   const id=$("savedProjects").value;if(!id){notice("Wybierz projekt, który chcesz usunąć.",true);return;}
   try{
     const items=getProjectLibrary(),next=items.filter(item=>item.id!==id);
-    localStorage.setItem(LIBRARY_KEY,JSON.stringify(next));renderProjectLibrary();void removeAllStoredMediaForProject(id);
-    notice("Usunięto kopię projektu z biblioteki. Bieżący projekt nie został zamknięty.");
+    localStorage.setItem(LIBRARY_KEY,JSON.stringify(next));renderProjectLibrary();if(!project||project.id!==id)void removeAllStoredMediaForProject(id);
+    notice("Usunięto kopię projektu z biblioteki. Bieżący projekt i jego materiały pozostały otwarte.");
   }catch(e){notice("Nie udało się usunąć projektu z biblioteki.",true);}
 }
 

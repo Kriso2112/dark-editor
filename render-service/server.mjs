@@ -115,47 +115,71 @@ function normalizeInput(input) {
   if (totalNarrationChars > MAX_TOTAL_NARRATION_CHARS) throw Object.assign(new Error("Łączny tekst lektora przekracza limit 120 000 znaków."), { status: 413 });
   const format = input.format || "16:9";
   if (!FORMATS[format]) throw Object.assign(new Error("Nieobsługiwany format obrazu."), { status: 400 });
-  const scenes = input.scenes.map(s => ({ title: String(s.title || "").slice(0,160), narration: String(s.narration || "").slice(0,10000), visual: String(s.visual || "").slice(0,500), seconds: Math.max(1, Math.min(600, Number(s.seconds) || 5)) }));
+  const scenes = input.scenes.map(s => ({ title: String(s.title || "").slice(0,160), narration: String(s.narration || "").slice(0,10000), subtitle: String(s.subtitle || s.narration || "").slice(0,2000), visual: String(s.visual || "").slice(0,500), seconds: Math.max(1, Math.min(600, Number(s.seconds) || 5)), mediaAssetId: s.mediaAssetId || null, voiceAssetId: s.voiceAssetId || null }));
   if (scenes.some(s => !s.narration.trim())) throw Object.assign(new Error("Każda scena musi mieć tekst narracji."), { status: 400 });
-  return { topic: input.topic.trim(), format, scenes };
+  for (const scene of scenes) for (const id of [scene.mediaAssetId,scene.voiceAssetId]) if (id && !/^[0-9a-f-]{36}$/i.test(id)) throw Object.assign(new Error("Nieprawidłowy identyfikator pliku sceny."), { status: 400 });
+  const musicAssetId=input.musicAssetId||null;
+  if(musicAssetId&&!/^[0-9a-f-]{36}$/i.test(musicAssetId))throw Object.assign(new Error("Nieprawidłowy identyfikator podkładu."),{status:400});
+  return { topic: input.topic.trim(), format, scenes, musicAssetId, musicVolume: Math.max(0,Math.min(1,Number(input.musicVolume)||0)), musicFadeIn: Math.max(0,Math.min(30,Number(input.musicFadeIn)||0)), musicFadeOut: Math.max(0,Math.min(30,Number(input.musicFadeOut)||0)) };
+}
+async function getAssetMeta(id) {
+  if(!id)return null;
+  try { const meta=JSON.parse(await readFile(path.join(JOBS_DIR,"assets",id+".json"),"utf8")); if(meta.id!==id)throw new Error("bad asset"); return meta; }
+  catch { throw Object.assign(new Error("Nie znaleziono przesłanego pliku produkcyjnego: "+id),{status:400}); }
 }
 async function render(input, onProgress = async () => {}) {
   input = normalizeInput(input);
-  const dimensions = FORMATS[input.format];
-  const [width, height] = dimensions;
-  const scenes = input.scenes;
+  const dimensions = FORMATS[input.format], [width,height] = dimensions, scenes=input.scenes;
   const dir = await mkdtemp(path.join(os.tmpdir(), "dark-video-"));
   try {
-    const segments = [], subtitleEntries = [];
-    let timeline = 0;
-    for (let i=0; i<scenes.length; i++) {
-      await onProgress({ progress: Math.round((i / scenes.length) * 85), stage: "Przygotowywanie sceny " + (i + 1) + " z " + scenes.length });
-      const scene = scenes[i], svg = path.join(dir, "scene-" + i + ".svg"), wav = path.join(dir, "voice-" + i + ".wav"), mp4 = path.join(dir, "part-" + i + ".mp4");
-      await writeFile(svg, svgForScene(scene, i, scenes.length, width, height, input.topic), "utf8");
-      await run("espeak-ng", ["-v", "pl", "-s", "148", "-w", wav, scene.narration], 30000);
-      const duration = Number(await capture("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", wav]));
-      if (!Number.isFinite(duration) || duration <= 0) throw new Error("Nie udało się odczytać długości narracji segmentu " + (i+1) + ".");
-      if (timeline + duration > MAX_FILM_SECONDS) throw Object.assign(new Error("Film przekracza limit 10 minut. Podziel go na krótszy projekt."), { status: 413 });
-      subtitleEntries.push(String(i+1) + "\n" + srtTime(timeline) + " --> " + srtTime(timeline + duration) + "\n" + subtitleLines(scene.narration) + "\n");
-      timeline += duration;
-      await run("ffmpeg", ["-y", "-loop", "1", "-framerate", "25", "-i", svg, "-i", wav, "-vf", "zoompan=z=min(zoom+0.0005\\,1.08):d=1:s=" + width + "x" + height + ":fps=25,format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", mp4], 90000);
+    const segments=[],subtitleEntries=[];let timeline=0;
+    for(let i=0;i<scenes.length;i++){
+      await onProgress({progress:Math.round((i/scenes.length)*85),stage:"Przygotowywanie sceny "+(i+1)+" z "+scenes.length});
+      const scene=scenes[i],svg=path.join(dir,"scene-"+i+".svg"),fallbackVoice=path.join(dir,"voice-"+i+".wav"),mp4=path.join(dir,"part-"+i+".mp4");
+      let voicePath=fallbackVoice;
+      if(scene.voiceAssetId){const meta=await getAssetMeta(scene.voiceAssetId);if(!meta.type.startsWith("audio/"))throw Object.assign(new Error("Plik lektora sceny nie jest plikiem audio."),{status:400});voicePath=path.join(JOBS_DIR,"assets",scene.voiceAssetId+"."+meta.extension);}
+      else await run("espeak-ng",["-v","pl","-s","148","-w",fallbackVoice,scene.narration],30000);
+      const duration=Number(await capture("ffprobe",["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",voicePath]));
+      if(!Number.isFinite(duration)||duration<=0)throw new Error("Nie udało się odczytać długości narracji segmentu "+(i+1)+".");
+      if(timeline+duration>MAX_FILM_SECONDS)throw Object.assign(new Error("Film przekracza limit 10 minut. Podziel go na krótszy projekt."),{status:413});
+      subtitleEntries.push(String(i+1)+"\n"+srtTime(timeline)+" --> "+srtTime(timeline+duration)+"\n"+subtitleLines(scene.subtitle||scene.narration)+"\n");
+      timeline+=duration;
+      let visualArgs,videoFilter;
+      if(scene.mediaAssetId){
+        const meta=await getAssetMeta(scene.mediaAssetId),assetPath=path.join(JOBS_DIR,"assets",scene.mediaAssetId+"."+meta.extension);
+        if(meta.type.startsWith("image/")){visualArgs=["-loop","1","-framerate","25","-i",assetPath];videoFilter="zoompan=z=min(zoom+0.0005\\,1.08):d=1:s="+width+"x"+height+":fps=25,format=yuv420p";}
+        else if(meta.type.startsWith("video/")){visualArgs=["-stream_loop","-1","-i",assetPath];videoFilter="scale="+width+":"+height+":force_original_aspect_ratio=increase,crop="+width+":"+height+",fps=25,format=yuv420p";}
+        else throw Object.assign(new Error("Materiał sceny musi być obrazem lub filmem."),{status:400});
+      }else{
+        await writeFile(svg,svgForScene(scene,i,scenes.length,width,height,input.topic),"utf8");
+        visualArgs=["-loop","1","-framerate","25","-i",svg];videoFilter="zoompan=z=min(zoom+0.0005\\,1.08):d=1:s="+width+"x"+height+":fps=25,format=yuv420p";
+      }
+      const audioInputIndex=visualArgs.filter(x=>x==="-i").length;
+      await run("ffmpeg",["-y",...visualArgs,"-i",voicePath,"-vf",videoFilter,"-map","0:v:0","-map",audioInputIndex+":a:0","-t",String(duration),"-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-shortest","-movflags","+faststart",mp4],120000);
       segments.push(mp4);
-      await onProgress({ progress: Math.round(((i + 1) / scenes.length) * 85), stage: "Gotowa scena " + (i + 1) + " z " + scenes.length });
+      await onProgress({progress:Math.round(((i+1)/scenes.length)*85),stage:"Gotowa scena "+(i+1)+" z "+scenes.length});
     }
-    await onProgress({ progress: 92, stage: "Łączenie filmu i ścieżek audio" });
-    const list = path.join(dir, "concat.txt");
-    await writeFile(list, segments.map(file => "file '" + file.replace(/'/g, "'\\''") + "'").join("\n"));
-    const joined = path.join(dir, "joined.mp4"), subtitles = path.join(dir, "captions.srt"), output = path.join(dir, "dark-video.mp4");
-    await writeFile(subtitles, "\uFEFF" + subtitleEntries.join("\n"), "utf8");
-    await run("ffmpeg", ["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", joined], 90000);
-    const ambience = "aevalsrc=0.025*sin(2*PI*55*t)+0.012*sin(2*PI*82.41*t)+0.008*sin(2*PI*110*t):s=44100:d=" + timeline;
-    const fadeOut = Math.max(0, timeline - 2);
-    await run("ffmpeg", ["-y", "-i", joined, "-i", subtitles, "-f", "lavfi", "-i", ambience, "-filter_complex", "[0:a]volume=1.0[voice];[2:a]volume=0.6,afade=t=in:st=0:d=1,afade=t=out:st=" + fadeOut + ":d=2[bed];[voice][bed]amix=inputs=2:duration=first:dropout_transition=2[mix]", "-map", "0:v:0", "-map", "[mix]", "-map", "1:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-c:s", "mov_text", "-metadata:s:s:0", "language=pol", "-movflags", "+faststart", output], 120000);
-    const bytes = await readFile(output);
-    if (bytes.length < 2048 || bytes.subarray(4,8).toString() !== "ftyp") throw new Error("Weryfikacja pliku MP4 nie powiodła się.");
-    await onProgress({ progress: 98, stage: "Weryfikacja pliku MP4" });
-    return bytes;
-  } finally { await rm(dir, { recursive: true, force: true }); }
+    await onProgress({progress:92,stage:"Łączenie filmu i ścieżek audio"});
+    const list=path.join(dir,"concat.txt"),joined=path.join(dir,"joined.mp4"),subtitles=path.join(dir,"captions.srt"),output=path.join(dir,"dark-video.mp4");
+    await writeFile(list,segments.map(file=>"file '"+file.replace(/'/g,"'\\''")+"'").join("\n"));
+    await writeFile(subtitles,"\\uFEFF"+subtitleEntries.join("\n"),"utf8");
+    await run("ffmpeg",["-y","-f","concat","-safe","0","-i",list,"-c","copy",joined],90000);
+    const fadeOut=Math.max(0,timeline-input.musicFadeOut),musicMeta=input.musicAssetId?await getAssetMeta(input.musicAssetId):null;
+    let finalArgs,filter;
+    if(musicMeta){
+      if(!musicMeta.type.startsWith("audio/"))throw Object.assign(new Error("Podkład muzyczny nie jest plikiem audio."),{status:400});
+      const musicPath=path.join(JOBS_DIR,"assets",input.musicAssetId+"."+musicMeta.extension),vol=input.musicVolume,fadeIn=Math.min(input.musicFadeIn,timeline);
+      finalArgs=["-y","-i",joined,"-i",subtitles,"-stream_loop","-1","-i",musicPath];
+      filter="[0:a]volume=1.0[voice];[2:a]volume="+vol+",afade=t=in:st=0:d="+fadeIn+",afade=t=out:st="+fadeOut+":d="+Math.min(input.musicFadeOut,timeline)+"[bed];[voice][bed]amix=inputs=2:duration=first:dropout_transition=2[mix]";
+    }else{
+      const ambience="aevalsrc=0.025*sin(2*PI*55*t)+0.012*sin(2*PI*82.41*t)+0.008*sin(2*PI*110*t):s=44100:d="+timeline;
+      finalArgs=["-y","-i",joined,"-i",subtitles,"-f","lavfi","-i",ambience];
+      filter="[0:a]volume=1.0[voice];[2:a]volume=0.6,afade=t=in:st=0:d=1,afade=t=out:st="+Math.max(0,timeline-2)+":d=2[bed];[voice][bed]amix=inputs=2:duration=first:dropout_transition=2[mix]";
+    }
+    await run("ffmpeg",[...finalArgs,"-filter_complex",filter,"-map","0:v:0","-map","[mix]","-map","1:0","-t",String(timeline),"-c:v","copy","-c:a","aac","-b:a","160k","-c:s","mov_text","-metadata:s:s:0","language=pol","-movflags","+faststart",output],120000);
+    const bytes=await readFile(output);if(bytes.length<2048||bytes.subarray(4,8).toString()!=="ftyp")throw new Error("Weryfikacja pliku MP4 nie powiodła się.");
+    await onProgress({progress:98,stage:"Weryfikacja pliku MP4"});return bytes;
+  } finally { await rm(dir,{recursive:true,force:true}); }
 }
 async function saveJob(job) {
   job.updatedAt = new Date().toISOString();

@@ -6,5 +6,13 @@
   "workers_dev": true,
   "vars": {
     "ENABLE_PAID_AI": "false"
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "AI_QUOTE_GUARD", "class_name": "AIQuoteGuard" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AIQuoteGuard"] }
+  ]
 }

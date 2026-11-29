@@ -38,6 +38,22 @@ Render: POST /api/render with JSON:
 
 The response body is one MP4 file containing all scene segments. Segments are normalized to the same resolution, frame rate and codecs before concatenation. The final render has one continuous audio mix and one global subtitle timeline. The client should use a blob URL to offer a download.
 
+## Binary production assets
+
+The authenticated renderer now accepts binary scene and audio assets before a render job is queued:
+
+- `POST /api/assets` with the raw file body and its MIME type in `Content-Type`; optional `X-File-Name` is display metadata only.
+- Supported images: PNG, JPEG, WebP (up to 25 MiB).
+- Supported video clips: MP4, WebM (up to 200 MiB).
+- Supported audio: MP3, WAV, OGG, M4A (up to 25 MiB).
+- The response returns an `assetId`. The client includes this ID as `mediaAssetId`, `voiceAssetId`, or `musicAssetId` in the render manifest.
+- Each scene uses its uploaded image or looping video when present; otherwise the renderer uses its generated DARK VIDEO scene card.
+- A scene uses uploaded neural TTS audio when `voiceAssetId` is present; otherwise the renderer falls back to local eSpeak NG.
+- Uploaded music is mixed under the narration using `musicVolume`, `musicFadeIn` and `musicFadeOut`. If no music asset is supplied, the legacy ambient bed remains.
+- Scene subtitles use the scene's `subtitle` field, falling back to narration text. Timing is scene-level and follows the duration of the voice track.
+
+Uploads are stored under the persistent `DARK_VIDEO_JOBS_DIR/assets` directory and count against the renderer storage quota. The app uploads the actual browser-held blobs before queueing the MP4 job; filenames alone are never treated as media. Keep the renderer private, authenticated and behind HTTPS. Asset retention/garbage collection is not yet implemented, so operators must monitor the storage quota and clean old unused assets under an approved retention policy.
+
 ## Multi-part render behavior
 
 The renderer creates a temporary MP4 for each scene, then joins those parts with FFmpeg's concat demuxer. This is not ten separate calls to a paid AI video provider. One request carries the whole film manifest; the renderer synthesizes narration for each scene, measures the actual speech duration, and rejects the project if the resulting film would exceed 10 minutes. Ambient audio and subtitles are added on the global timeline after joining. Long-form rendering uses the filesystem-backed asynchronous queue below. Cancellation and resumable segment checkpoints are not implemented.

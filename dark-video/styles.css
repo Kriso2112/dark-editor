@@ -18,3 +18,11 @@
 .project-library select{width:100%;background:#090909;border:1px solid #4a3e2a;border-radius:7px;color:var(--text);padding:10px;font:inherit;font-size:12px}
 .library-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .library-actions button{flex:1}
+
+/* AI production controls */
+.production-actions,.ai-scene-actions{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.production-actions button,.ai-scene-actions button{flex:1 1 220px;min-height:44px}
+.ai-scene-actions{margin-top:14px;padding-top:12px;border-top:1px solid rgba(212,175,55,.18)}
+.scene-voice-preview{display:block;width:100%;margin:8px 0 14px;max-width:100%}
+.production-actions button:disabled,.ai-scene-actions button:disabled{opacity:.55;cursor:wait}
+@media(max-width:520px){.production-actions button,.ai-scene-actions button{flex-basis:100%;width:100%}}

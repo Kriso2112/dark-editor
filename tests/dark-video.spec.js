@@ -284,4 +284,6 @@ test("clears the selected music file and its saved metadata", async ({ page }) =
   await page.getByRole("button", { name: "USUŃ PODKŁAD" }).click();
   await expect(page.locator("#musicFileName")).toHaveText("Nie wybrano pliku");
   await expect(page.locator("#musicPreview")).toBeHidden();
+  await page.locator("#musicFile").setInputFiles({ name: "do-usuniecia.mp3", mimeType: "audio/mpeg", buffer: Buffer.from([0x49,0x44,0x33]) });
+  await expect(page.locator("#musicFileName")).toHaveText("do-usuniecia.mp3");
 });

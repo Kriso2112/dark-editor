@@ -350,7 +350,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, service: "DARK VIDEO Render Engine", authenticationRequired: Boolean(renderToken), formats: Object.keys(FORMATS), renderQueue: true }, "application/json; charset=utf-8", cors);
   if (url.pathname.startsWith("/api/")) {
     if (!isAuthorized(req)) return send(res, 401, { error: "Brak autoryzacji. Podaj prawidłowy token renderera." }, "application/json; charset=utf-8", { ...cors, "WWW-Authenticate": "Bearer" });
-    if (!allowRate(req, res, cors, req.method === "POST" && (url.pathname === "/api/render" || url.pathname === "/api/render/jobs" || url.pathname === "/api/assets"))) return;
+    if (!allowRate(req, res, cors, req.method === "POST" && (url.pathname === "/api/render" || url.pathname === "/api/render/jobs"))) return;
   }
   if (req.method === "POST" && url.pathname === "/api/assets") {
     try { const asset=await storeUploadedAsset(req);return send(res,201,{assetId:asset.id,name:asset.name,type:asset.type,size:asset.size},"application/json; charset=utf-8",cors); }

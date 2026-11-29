@@ -77,7 +77,7 @@ Do not report a percentage for the whole product based only on code additions. D
 - Version 2 project model with version 1 JSON import compatibility.
 - Local project library for up to 20 saved copies, with open and delete actions.
 - Project JSON includes structure and settings, not binary media. IndexedDB media is retained in the same browser profile; JSON imports on another device require selecting the media again.
-- Updated the PWA shell cache to v6 and enabled browser-test workflow triggers for this branch and its pull request target.
+- Updated the PWA shell cache to v8 and enabled browser-test workflow triggers for this branch and its pull request target.
 - Playwright browser CI: 30 tests passed on the current editor feature branch (2026-11-29). This is automated browser coverage, not physical-device verification.
 
 This remains an editor workspace milestone, not a finished production service: AI asset generation, neural Polish TTS, final audio mixing, public renderer deployment and MP4/Android verification are not claimed as complete.

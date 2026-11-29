@@ -121,7 +121,9 @@ export class AIQuoteGuard {
     const pathname=new URL(request.url).pathname;
     if(pathname==="/issue"){
       if(typeof body.token!=="string"||!body.record||!Number.isInteger(body.ttlSeconds)||body.ttlSeconds<1||body.ttlSeconds>300)return json({error:"Nieprawidłowe dane wyceny."},400);
-      await this.ctx.storage.put("quote:"+body.token,{record:body.record,expiresAt:Date.now()+body.ttlSeconds*1000});return json({ok:true});
+      const now=Date.now(),existing=await this.ctx.storage.list({prefix:"quote:"});
+      for(const [key,value] of existing)if(value.expiresAt<=now)await this.ctx.storage.delete(key);
+      await this.ctx.storage.put("quote:"+body.token,{record:body.record,expiresAt:now+body.ttlSeconds*1000});return json({ok:true});
     }
     if(pathname==="/consume"){
       if(typeof body.token!=="string")return json({error:"Brak tokenu zgody."},400);

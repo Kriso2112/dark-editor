@@ -139,7 +139,7 @@ function normalizeInput(input) {
   for (const scene of scenes) for (const id of [scene.mediaAssetId,scene.voiceAssetId]) if (id && !/^[0-9a-f-]{36}$/i.test(id)) throw Object.assign(new Error("Nieprawidłowy identyfikator pliku sceny."), { status: 400 });
   const musicAssetId=input.musicAssetId||null;
   if(musicAssetId&&!/^[0-9a-f-]{36}$/i.test(musicAssetId))throw Object.assign(new Error("Nieprawidłowy identyfikator podkładu."),{status:400});
-  return { topic: input.topic.trim(), format, scenes, musicAssetId, musicVolume: Math.max(0,Math.min(1,Number(input.musicVolume)||0)), musicFadeIn: Math.max(0,Math.min(30,Number(input.musicFadeIn)||0)), musicFadeOut: Math.max(0,Math.min(30,Number(input.musicFadeOut)||0)) };
+  return { topic: input.topic.trim(), format, scenes, voiceVolume: Math.max(0,Math.min(1,Number(input.voiceVolume??1))), musicAssetId, musicVolume: Math.max(0,Math.min(1,Number(input.musicVolume)||0)), musicFadeIn: Math.max(0,Math.min(30,Number(input.musicFadeIn)||0)), musicFadeOut: Math.max(0,Math.min(30,Number(input.musicFadeOut)||0)) };
 }
 async function getAssetMeta(id) {
   if(!id)return null;
@@ -190,11 +190,11 @@ async function render(input, onProgress = async () => {}) {
       const musicPath=path.join(JOBS_DIR,"assets",input.musicAssetId+"."+musicMeta.extension),vol=input.musicVolume,fadeIn=Math.min(input.musicFadeIn,timeline);
       finalArgs=["-y","-i",joined,"-i",subtitles,"-stream_loop","-1","-i",musicPath];
       const musicFx=[];if(fadeIn>0)musicFx.push("afade=t=in:st=0:d="+fadeIn);if(input.musicFadeOut>0)musicFx.push("afade=t=out:st="+fadeOut+":d="+Math.min(input.musicFadeOut,timeline));
-      filter="[0:a]volume=1.0[voice];[2:a]volume="+vol+(musicFx.length?","+musicFx.join(","):"")+"[bed];[voice][bed]amix=inputs=2:duration=first:dropout_transition=2[mix]";
+      filter="[0:a]volume="+input.voiceVolume+"[voice];[2:a]volume="+vol+(musicFx.length?","+musicFx.join(","):"")+"[music];[music][0:a]sidechaincompress=threshold=0.025:ratio=8:attack=20:release=300[ducked];[voice][ducked]amix=inputs=2:duration=first:dropout_transition=2[mix]";
     }else{
       const ambience="aevalsrc=0.025*sin(2*PI*55*t)+0.012*sin(2*PI*82.41*t)+0.008*sin(2*PI*110*t):s=44100:d="+timeline;
       finalArgs=["-y","-i",joined,"-i",subtitles,"-f","lavfi","-i",ambience];
-      filter="[0:a]volume=1.0[voice];[2:a]volume=0.6,afade=t=in:st=0:d=1,afade=t=out:st="+Math.max(0,timeline-2)+":d=2[bed];[voice][bed]amix=inputs=2:duration=first:dropout_transition=2[mix]";
+      filter="[0:a]volume="+input.voiceVolume+"[voice];[2:a]volume=0.6,afade=t=in:st=0:d=1,afade=t=out:st="+Math.max(0,timeline-2)+":d=2[bed];[voice][bed]amix=inputs=2:duration=first:dropout_transition=2[mix]";
     }
     await run("ffmpeg",[...finalArgs,"-filter_complex",filter,"-map","0:v:0","-map","[mix]","-map","1:0","-t",String(timeline),"-c:v","copy","-c:a","aac","-b:a","160k","-c:s","mov_text","-metadata:s:s:0","language=pol","-movflags","+faststart",output],120000);
     const bytes=await readFile(output);if(bytes.length<2048||bytes.subarray(4,8).toString()!=="ftyp")throw new Error("Weryfikacja pliku MP4 nie powiodła się.");

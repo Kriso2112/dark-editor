@@ -78,3 +78,23 @@ test("blocks AI generation if no one-time quote exists", async () => {
   const response=await worker.fetch(new Request("https://worker.test/api/ai/image",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer test-token","X-AI-Cost-Consent":"missing"},body:JSON.stringify({prompt:"Castle",scene:{seconds:4},project:{format:"16:9"}})}),providerEnv);
   assert.equal(response.status,402);
 });
+
+
+test("requires an exact origin when any media provider credentials are configured", async () => {
+  const response=await worker.fetch(new Request("https://worker.test/api/health",{headers:{Origin:"https://random.example"}}),{AI_IMAGE_API_KEY:"provider-secret"});
+  assert.equal(response.status,403);
+});
+
+test("rejects a provider price change after a quote was issued", async () => {
+  const values=new Map();
+  const kv={async put(k,v){values.set(k,v);},async get(k){return values.get(k)||null;},async delete(k){values.delete(k);}};
+  const env={DARK_AI_ACCESS_TOKEN:"test-token",AI_QUOTES:kv,AI_IMAGE_URL:"https://provider.test/image",AI_IMAGE_API_KEY:"provider-secret",AI_IMAGE_PRICE_PLN:"0.25",ALLOWED_ORIGIN:"https://example.test"};
+  const payload={prompt:"A night castle",scene:{title:"Castle",narration:"A castle",seconds:5},project:{title:"Test",format:"16:9",tone:"mroczny"}};
+  const quoteResponse=await worker.fetch(new Request("https://worker.test/api/ai/quote",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer test-token"},body:JSON.stringify({endpoint:"/api/ai/image",payload})}),env);
+  const quote=await quoteResponse.json();env.AI_IMAGE_PRICE_PLN="0.50";
+  const previousFetch=globalThis.fetch;let called=false;globalThis.fetch=async()=>{called=true;return new Response(new Uint8Array([1]),{headers:{"Content-Type":"image/png"}});};
+  try{
+    const response=await worker.fetch(new Request("https://worker.test/api/ai/image",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer test-token","X-AI-Cost-Consent":quote.consentToken},body:JSON.stringify({...payload,costQuoteId:quote.quoteId})}),env);
+    assert.equal(response.status,402);assert.equal(called,false);
+  }finally{globalThis.fetch=previousFetch;}
+});

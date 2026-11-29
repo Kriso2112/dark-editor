@@ -67,7 +67,7 @@ async function restoreStoredMedia(){
         const scene=project.scenes.find(item=>item.id===record.slot);
         if(!scene)continue;
         const old=mediaUrls.get(scene.id);if(old)URL.revokeObjectURL(old.url);
-        mediaUrls.set(scene.id,{url:URL.createObjectURL(record.blob),type:record.type||scene.mediaType||""});
+        mediaUrls.set(scene.id,{url:URL.createObjectURL(record.blob),type:record.type||scene.mediaType||"",blob:record.blob,name:record.name||scene.mediaName||""});
         scene.mediaName=record.name||scene.mediaName;scene.mediaType=record.type||scene.mediaType;sceneRestored=true;
       }
     }
@@ -148,7 +148,36 @@ function getRenderBase(){const value=$("renderUrl").value.trim();if(!value)throw
 function getRenderHeaders(json=false){if(!renderToken.trim())throw Error("Wklej token dostępu do renderera. Token nie jest zapisywany na urządzeniu.");return json?{"Content-Type":"application/json","Authorization":"Bearer "+renderToken.trim()}:{"Authorization":"Bearer "+renderToken.trim()};}
 function showRenderJob(job){$("renderStatus").hidden=false;$("renderStage").textContent=job.stage||job.status;$("renderPercent").textContent=(job.progress||0)+"%";$("renderProgressBar").value=job.progress||0;$("retryRender").hidden=job.status!=="failed";$("downloadRender").hidden=job.status!=="completed";$("exportMp4").disabled=job.status==="queued"||job.status==="running";}
 async function pollRenderJob(base,id){try{const response=await fetch(base+"/api/render/jobs/"+id,{headers:getRenderHeaders()});if(!response.ok)throw Error("Nie można odczytać statusu renderu (HTTP "+response.status+").");const job=await response.json();if(activeRenderJobId!==id)return;showRenderJob(job);if(job.status==="queued"||job.status==="running"){notice("Renderowanie w toku: "+(job.progress||0)+"%.");window.setTimeout(()=>pollRenderJob(base,id),1800);}else if(job.status==="failed"){notice("Render nie powiódł się: "+(job.error||"nieznany błąd")+". Możesz ponowić zadanie.",true);}else if(job.status==="completed"){notice("Film jest gotowy. Możesz go teraz pobrać.");}}catch(e){notice("Nie udało się sprawdzić postępu: "+e.message,true);$("exportMp4").disabled=false;}}
-async function exportMp4(){if(!project)return;let base;try{base=getRenderBase();}catch(e){notice(e.message,true);return;}const button=$("exportMp4");button.disabled=true;button.textContent="DODAWANIE DO KOLEJKI…";try{localStorage.setItem(RENDER_KEY,base);project.script=$("script").value;localStorage.setItem(KEY,JSON.stringify(project));const response=await fetch(base+"/api/render/jobs",{method:"POST",headers:getRenderHeaders(true),body:JSON.stringify({topic:project.title,format:project.format||"16:9",scenes:project.scenes.map(s=>({title:s.title,narration:s.narration,visual:s.visual,seconds:s.seconds}))})});const result=await response.json();if(!response.ok)throw Error(result.error||"Nie udało się dodać renderu do kolejki.");activeRenderJobId=result.id;localStorage.setItem(RENDER_JOB_KEY,activeRenderJobId);showRenderJob(result);notice("Zadanie dodane do kolejki renderowania.");await pollRenderJob(base,activeRenderJobId);}catch(e){notice("Eksport MP4 nie powiódł się: "+(e.message||"sprawdź adres i połączenie CORS."),true);button.disabled=false;}finally{button.textContent="EKSPORT MP4 ↓";}}
+async function uploadRenderAsset(base,blob,name){
+  const response=await fetch(base+"/api/assets",{method:"POST",headers:{...getRenderHeaders(),"Content-Type":blob.type||"application/octet-stream","X-File-Name":encodeURIComponent(name||"material")},body:blob});
+  const result=await response.json();if(!response.ok||!result.assetId)throw new Error(result.error||"Nie udało się przesłać materiału do renderera.");
+  return result.assetId;
+}
+async function exportMp4(){
+  if(!project)return;let base;try{base=getRenderBase();}catch(e){notice(e.message,true);return;}
+  const button=$("exportMp4");button.disabled=true;button.textContent="PRZYGOTOWYWANIE MATERIAŁÓW…";
+  try{
+    localStorage.setItem(RENDER_KEY,base);project.script=$("script").value;localStorage.setItem(KEY,JSON.stringify(project));
+    const scenes=[];
+    for(let i=0;i<project.scenes.length;i++){
+      const scene=project.scenes[i],media=mediaUrls.get(scene.id),voice=generatedAudioUrls.get(scene.id);
+      let mediaAssetId=null,voiceAssetId=null;
+      if(media?.blob){notice("Przesyłanie materiału sceny "+(i+1)+"/"+project.scenes.length+"…");mediaAssetId=await uploadRenderAsset(base,media.blob,media.name||scene.mediaName||("scene-"+(i+1)));}
+      else if(scene.mediaName)throw new Error("Brakuje pliku „"+scene.mediaName+"”. Otwórz projekt i wskaż materiał ponownie.");
+      if(voice?.blob){notice("Przesyłanie lektora sceny "+(i+1)+"/"+project.scenes.length+"…");voiceAssetId=await uploadRenderAsset(base,voice.blob,voice.name||("voice-"+(i+1)+".wav"));}
+      scenes.push({title:scene.title,narration:scene.narration,subtitle:scene.subtitle||scene.narration,visual:scene.visual,seconds:scene.seconds,mediaAssetId,voiceAssetId});
+    }
+    let musicAssetId=null;
+    if(musicUrl){const musicBlob=await (await fetch(musicUrl)).blob();notice("Przesyłanie podkładu muzycznego…");musicAssetId=await uploadRenderAsset(base,musicBlob,project.music.fileName||"music");}
+    else if(project.music.fileName)throw new Error("Nie odnaleziono pliku podkładu. Wybierz muzykę ponownie.");
+    button.textContent="DODAWANIE DO KOLEJKI…";
+    const manifest={topic:project.title,format:project.format||"16:9",scenes,musicAssetId,musicVolume:Number(project.music.volume)||0,musicFadeIn:Number(project.music.fadeIn)||0,musicFadeOut:Number(project.music.fadeOut)||0};
+    const response=await fetch(base+"/api/render/jobs",{method:"POST",headers:getRenderHeaders(true),body:JSON.stringify(manifest)});
+    const result=await response.json();if(!response.ok)throw Error(result.error||"Nie udało się dodać renderu do kolejki.");
+    activeRenderJobId=result.id;localStorage.setItem(RENDER_JOB_KEY,activeRenderJobId);showRenderJob(result);notice("Materiały przekazano do renderera. Rozpoczęto składanie filmu.");await pollRenderJob(base,activeRenderJobId);
+  }catch(e){notice("Eksport MP4 nie powiódł się: "+(e.message||"sprawdź adres i połączenie CORS."),true);button.disabled=false;}
+  finally{button.textContent="EKSPORT MP4 ↓";}
+}
 async function retryRender(){if(!activeRenderJobId)return;let base;try{base=getRenderBase();const response=await fetch(base+"/api/render/jobs/"+activeRenderJobId+"/retry",{method:"POST",headers:getRenderHeaders()});const job=await response.json();if(!response.ok)throw Error(job.error||"Nie można ponowić renderu.");showRenderJob(job);await pollRenderJob(base,activeRenderJobId);}catch(e){notice("Nie udało się ponowić renderu: "+e.message,true);}}
 async function downloadRender(){if(!activeRenderJobId)return;try{const base=getRenderBase(),response=await fetch(base+"/api/render/jobs/"+activeRenderJobId+"/download",{headers:getRenderHeaders()});if(!response.ok)throw Error("Plik nie jest jeszcze dostępny.");const blob=await response.blob();if(blob.type!=="video/mp4"||blob.size<2048)throw Error("Serwer nie zwrócił prawidłowego MP4.");downloadBlob(blob,"video/mp4","dark-video-"+Date.now()+".mp4");notice("Pobieranie gotowego filmu rozpoczęte.");}catch(e){notice("Nie udało się pobrać filmu: "+e.message,true);}}
 async function testApi(){try{const base=getApiBase();if(!base)throw Error("Wpisz adres serwera DARK AI.");const response=await fetch(base+"/api/health");if(!response.ok)throw Error("Serwer zwrócił HTTP "+response.status);const data=await response.json();localStorage.setItem(API_KEY,base);notice("Połączenie działa. DARK AI: "+(data.mode==="mock"?"tryb testowy bez opłat.":"model płatny skonfigurowany — generowanie pozostaje zablokowane."));}catch(e){notice(e.message||"Nie udało się połączyć z API.",true);}}
@@ -211,7 +240,7 @@ $("scenes").addEventListener("change",e=>{
     const file=e.target.files&&e.target.files[0];if(!file)return;
     if(!file.type.startsWith("image/")&&!file.type.startsWith("video/")){notice("Wybierz plik obrazu lub wideo.",true);return;}
     const previous=mediaUrls.get(scene.id);if(previous)URL.revokeObjectURL(previous.url);
-    const url=URL.createObjectURL(file);mediaUrls.set(scene.id,{url,type:file.type});
+    const url=URL.createObjectURL(file);mediaUrls.set(scene.id,{url,type:file.type,blob:file,name:file.name});
     scene.mediaName=file.name;scene.mediaType=file.type;void storeMediaFile(scene.id,file).then(()=>notice("Materiał dodany i zapisany lokalnie w tej przeglądarce.")).catch(()=>notice("Podgląd działa, ale nie udało się zachować pliku po ponownym otwarciu.",true));render();persistProject();
     notice("Materiał dodany. Po ponownym otwarciu projektu trzeba wskazać plik ponownie.");
   }
@@ -322,7 +351,7 @@ async function generateSceneAsset(scene,kind){
     const file=new File([blob],"ai-"+kind+"-"+scene.id+"."+ext,{type:blob.type});
     await storeMediaFile(scene.id,file);
     const old=mediaUrls.get(scene.id);if(old)URL.revokeObjectURL(old.url);
-    mediaUrls.set(scene.id,{url:URL.createObjectURL(blob),type:blob.type});scene.mediaName=file.name;scene.mediaType=blob.type;
+    mediaUrls.set(scene.id,{url:URL.createObjectURL(blob),type:blob.type,blob,name:file.name});scene.mediaName=file.name;scene.mediaType=blob.type;
     render();persistProject();notice((kind==="image"?"Obraz":"Film")+" AI wygenerowany i przypisany do sceny „"+scene.title+"”.");
   }catch(e){notice("Generowanie "+(kind==="image"?"obrazu":"filmu")+" AI nie powiodło się: "+e.message,true);}
   finally{if(button&&button.isConnected){button.disabled=false;button.textContent=kind==="image"?"✦ GENERUJ OBRAZ AI":"▶ GENERUJ WIDEO AI";}}

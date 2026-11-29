@@ -10,7 +10,8 @@ Open index.html in a modern browser for the editor/demo features. Service-worker
 - Brief form: topic, content type, duration, aspect ratio, tone, automatic/manual mode.
 - Local storyboard and narration-outline templates (deterministic demo logic, not an AI model).
 - Scene editing: title, narration, subtitles, visual description, duration, approval, reordering, deletion, and adding scenes.
-- Per-scene image/video selection with browser preview; media file bytes are not embedded in JSON and must be selected again after reopening/importing.
+- Per-scene image/video selection with browser preview; binary media is retained locally in IndexedDB for the same browser profile. JSON backups contain metadata only, so media must be selected again on another device/browser or after clearing site data.
+- Audio files are also stored locally in IndexedDB and can be removed from the project.
 - Voice preview through the browser SpeechSynthesis API, with saved voice/rate/volume preferences.
 - Audio-file selection and preview with saved music volume and fade-in/fade-out preferences; these are editor settings, not yet a final audio-rendering pipeline.
 - Splitting the script into editable scenes and an empty starter scene in manual mode.
@@ -24,7 +25,7 @@ Open index.html in a modern browser for the editor/demo features. Service-worker
 ## Not included yet
 - DARK AI Worker is implemented in `dark-ai-worker/` but not deployed. The PWA can call its mock API; paid provider mode remains deliberately blocked in the app.
 - No AI image/video generation, neural Polish TTS, music generation, or finished audio mixing pipeline. Browser speech preview is not a production voice track.
-- Scene media and music files are local browser selections; JSON stores their names and project settings, not the binary media. Re-select files after reopening a project.
+- Scene media and music files are stored in the browser's IndexedDB when supported. JSON stores names and project settings, not binary media. Re-select files after importing on another browser/device or after clearing site data.
 - No server database, accounts, or cloud sync.
 - No integration with DARK EDITOR timeline yet.
 

@@ -251,7 +251,12 @@ function splitScriptIntoScenes(){
 }
 async function apiBlob(endpoint,payload,expectedPrefix,maxBytes){
   const base=getApiBase();if(!base)throw new Error("Najpierw wpisz adres serwera DARK AI w ustawieniach.");
-  const response=await fetch(base+endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  const quoteResponse=await fetch(base+"/api/ai/quote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({endpoint,payload})});
+  if(!quoteResponse.ok)throw new Error("Serwer nie podał wyceny generowania (HTTP "+quoteResponse.status+"). Dla bezpieczeństwa operacja została zatrzymana.");
+  const quote=await quoteResponse.json();
+  if(!Number.isFinite(Number(quote.amount))||Number(quote.amount)<0||!quote.currency||!quote.consentToken)throw new Error("Nieprawidłowa wycena AI. Serwer musi zwrócić kwotę, walutę i jednorazowy token zgody.");
+  if(Number(quote.amount)>0&&!window.confirm("Koszt: "+Number(quote.amount).toFixed(2)+" "+quote.currency+"\\n"+(quote.description||"Generowanie AI")+"\\nCzy potwierdzasz tę konkretną opłatę?"))throw new Error("Anulowano — nie potwierdzono kosztu.");
+  const response=await fetch(base+endpoint,{method:"POST",headers:{"Content-Type":"application/json","X-AI-Cost-Consent":quote.consentToken},body:JSON.stringify({...payload,costQuoteId:quote.quoteId||null})});
   if(!response.ok){let detail="HTTP "+response.status;try{const data=await response.json();detail=data.error||data.message||detail;}catch(e){}throw new Error(detail);}
   const blob=await response.blob();
   if(!blob.type.startsWith(expectedPrefix))throw new Error("Serwer zwrócił nieprawidłowy typ pliku: "+(blob.type||"brak typu")+".");
@@ -266,7 +271,7 @@ async function generateAllNarration(){
   try{
     for(const scene of scenes){
       notice("Generowanie naturalnego polskiego lektora: "+(done+1)+"/"+scenes.length+"…");
-      const blob=await apiBlob("/api/ai/tts",{text:scene.narration,language:"pl-PL",voice:project.voice.providerVoice||"",style:project.tone||"mroczny",rate:Number(project.voice.rate)||1},"audio/",25*1024*1024);
+      const blob=await apiBlob("/api/ai/tts",{text:scene.narration,language:"pl-PL",voice:project.voice.providerVoice||project.voice.name||"",style:project.tone||"mroczny",rate:Number(project.voice.rate)||1},"audio/",25*1024*1024);
       const ext=blob.type.includes("mpeg")?"mp3":blob.type.includes("ogg")?"ogg":blob.type.includes("wav")?"wav":"audio";
       const file=new File([blob],"lektor-"+scene.id+"."+ext,{type:blob.type});
       await storeMediaFile("tts:"+scene.id,file);
@@ -289,7 +294,7 @@ async function mixNarrationAndMusic(){
   if(!project)return;
   const tracks=project.scenes.map(s=>({scene:s,asset:generatedAudioUrls.get(s.id)})).filter(x=>x.asset);
   if(!tracks.length){notice("Najpierw wygeneruj pliki lektora dla scen.",true);return;}
-  if(!window.OfflineAudioContext){notice("Ta przeglądarka nie obsługuje miksowania audio. Użyj aktualnego Chrome.",true);return;}
+  if(!(window.OfflineAudioContext||window.webkitOfflineAudioContext)){notice("Ta przeglądarka nie obsługuje miksowania audio. Użyj aktualnego Chrome.",true);return;}
   const button=$("mixAudio");button.disabled=true;
   try{
     const Ctx=window.OfflineAudioContext||window.webkitOfflineAudioContext,decoded=[];

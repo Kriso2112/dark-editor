@@ -40,3 +40,8 @@ The service worker caches the app shell after the first successful online visit 
 2. Generate structured Polish scripts and scene plans with validation and explicit cost approval.
 3. Add approved asset generation and Polish voice as optional, cost-gated steps.
 4. Integrate approved scenes into DARK EDITOR and test export on real Android hardware.
+
+
+## AI production features
+
+The editor now includes per-scene AI image/video generation controls, per-scene neural narration controls, and local WAV mixing with music fades. These controls require a backend implementing the endpoints in [AI-PROVIDERS.md](./AI-PROVIDERS.md). The current Worker does not yet implement those endpoints. No provider keys or paid services are configured. Generated media/audio are stored in the same browser profile; the current MP4 renderer is not yet wired to these generated binary assets.

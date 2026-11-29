@@ -5,7 +5,7 @@ Ten dokument definiuje kontrakt serwera, z którym łączy się interfejs DARK V
 ## Bezpieczeństwo i koszty
 
 - Klucze ElevenLabs, Azure Speech, OpenAI, dostawców obrazów lub wideo przechowuj wyłącznie jako sekrety backendu. Nigdy nie wysyłaj ich do przeglądarki.
-- Wszystkie endpointy muszą działać przez HTTPS, sprawdzać autoryzację, limity, typy i rozmiary danych oraz ograniczać CORS do domeny aplikacji.
+- Wszystkie endpointy muszą działać przez HTTPS, sprawdzać autoryzację, limity, typy i rozmiary danych oraz ograniczać CORS do domeny aplikacji. Interfejs wysyła token jako `Authorization: Bearer ...`; pole tokenu jest tylko sesyjne i nigdy nie zapisuje go w pamięci trwałej.
 - Przed każdym generowaniem aplikacja wywołuje `POST /api/ai/quote`. Backend zwraca rzeczywistą wycenę dla konkretnego żądania. Dla usługi bezpłatnej zwraca kwotę `0`.
 - Dla kwoty większej od zera interfejs pyta użytkownika o potwierdzenie konkretnej kwoty. Dopiero potem wysyła jednorazowy token w nagłówku `X-AI-Cost-Consent`.
 - Token zgody musi być krótkotrwały, jednorazowy i przypisany po stronie serwera do użytkownika, endpointu, skrótu treści żądania, ceny i waluty. Backend ma ponownie sprawdzić cenę przed uruchomieniem zadania. Nie przyjmuj samego tekstu zgody od klienta jako autoryzacji.

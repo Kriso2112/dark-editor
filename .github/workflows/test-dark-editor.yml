@@ -11,6 +11,10 @@ on:
       - feature/dark-video-secure-staging-hardening
   workflow_dispatch:
 
+concurrency:
+  group: dark-editor-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

@@ -222,7 +222,7 @@ test("accepts an image attachment and remembers its filename", async ({ page }) 
   await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
   const first = page.locator("#scenes .scene-card").first();
   await first.locator('[data-media]').setInputFiles({ name: "kadr-test.png", mimeType: "image/png", buffer: Buffer.from("fake-image") });
-  await expect(first.locator(".media-empty")).toContainText("kadr-test.png");
+  await expect(first.locator(".media-name")).toHaveText("kadr-test.png");
   await page.reload();
   await expect(page.locator("#scenes .scene-card").first().locator(".media-empty")).toContainText("kadr-test.png");
 });

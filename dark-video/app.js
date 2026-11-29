@@ -1,6 +1,6 @@
 (() => {
 "use strict";
-const $=id=>document.getElementById(id), KEY="darkVideoDemoProjectV1", API_KEY="darkVideoApiBaseV1", RENDER_KEY="darkVideoRenderBaseV1";
+const $=id=>document.getElementById(id), KEY="darkVideoDemoProjectV1", LIBRARY_KEY="darkVideoProjectLibraryV1", API_KEY="darkVideoApiBaseV1", RENDER_KEY="darkVideoRenderBaseV1";
 let mode="auto", project=null, activeRenderJobId=null, renderToken=""; 
 const RENDER_JOB_KEY="darkVideoRenderJobV1"; const mediaUrls=new Map(); let musicUrl=""; let mediaDbPromise=null;
 function openMediaDb(){
@@ -32,6 +32,15 @@ async function storeMediaFile(slot,file){
 async function removeStoredMedia(slot){
   if(!project?.id)return;
   try{const db=await openMediaDb(),tx=db.transaction("assets","readwrite"),done=transactionDone(tx);tx.objectStore("assets").delete(project.id+":"+slot);await done;}catch(e){notice("Nie udało się usunąć kopii pliku z pamięci przeglądarki.",true);}
+}
+
+async function removeAllStoredMediaForProject(projectId){
+  try{
+    const db=await openMediaDb(),tx=db.transaction("assets","readwrite"),done=transactionDone(tx),store=tx.objectStore("assets");
+    const records=await requestResult(store.getAll());
+    for(const record of records)if(record.projectId===projectId)store.delete(record.key);
+    await done;
+  }catch(e){notice("Nie udało się usunąć wszystkich plików projektu z pamięci lokalnej.",true);}
 }
 async function restoreStoredMedia(){
   if(!project?.id||!("indexedDB" in window))return;
@@ -110,6 +119,7 @@ function render(){
   $("script").value=project.script||"";
   $("wordCount").textContent=wordCount(project.script||"")+" słów";
   $("sceneCount").textContent=project.scenes.length+" scen";
+  renderProjectLibrary();
   $("voiceRate").value=project.voice.rate;
   $("voiceVolume").value=project.voice.volume;
   $("musicVolume").value=project.music.volume;
@@ -135,8 +145,48 @@ async function retryRender(){if(!activeRenderJobId)return;let base;try{base=getR
 async function downloadRender(){if(!activeRenderJobId)return;try{const base=getRenderBase(),response=await fetch(base+"/api/render/jobs/"+activeRenderJobId+"/download",{headers:getRenderHeaders()});if(!response.ok)throw Error("Plik nie jest jeszcze dostępny.");const blob=await response.blob();if(blob.type!=="video/mp4"||blob.size<2048)throw Error("Serwer nie zwrócił prawidłowego MP4.");downloadBlob(blob,"video/mp4","dark-video-"+Date.now()+".mp4");notice("Pobieranie gotowego filmu rozpoczęte.");}catch(e){notice("Nie udało się pobrać filmu: "+e.message,true);}}
 async function testApi(){try{const base=getApiBase();if(!base)throw Error("Wpisz adres serwera DARK AI.");const response=await fetch(base+"/api/health");if(!response.ok)throw Error("Serwer zwrócił HTTP "+response.status);const data=await response.json();localStorage.setItem(API_KEY,base);notice("Połączenie działa. DARK AI: "+(data.mode==="mock"?"tryb testowy bez opłat.":"model płatny skonfigurowany — generowanie pozostaje zablokowane."));}catch(e){notice(e.message||"Nie udało się połączyć z API.",true);}}
 function updateMode(){document.querySelectorAll("[data-mode]").forEach(b=>b.classList.toggle("active",b.dataset.mode===mode));}
-function persistProject(){if(!project)return;project.script=$("script").value;project.version=2;try{localStorage.setItem(KEY,JSON.stringify(project));return true;}catch(e){notice("Pamięć przeglądarki jest pełna. Zmniejsz liczbę dużych plików lub zapisz kopię JSON.",true);return false;}}
-function save(){if(!project)return;if(persistProject())notice("Projekt zapisany w pamięci tej przeglądarki na tym urządzeniu.");}
+
+function getProjectLibrary(){
+  try{const items=JSON.parse(localStorage.getItem(LIBRARY_KEY)||"[]");return Array.isArray(items)?items.filter(item=>item&&typeof item.id==="string"&&Array.isArray(item.scenes)):[];}catch(e){return[];}
+}
+function renderProjectLibrary(){
+  const select=$("savedProjects");if(!select)return;
+  const previous=select.value,items=getProjectLibrary();
+  select.innerHTML=items.length?items.map(item=>'<option value="'+esc(item.id)+'">'+esc(item.title||"Projekt bez nazwy")+' · '+esc(new Date(item.savedAt||item.createdAt||Date.now()).toLocaleString("pl-PL"))+'</option>').join(""):'<option value="">Brak zapisanych projektów</option>';
+  if(previous&&items.some(item=>item.id===previous))select.value=previous;
+}
+function saveToProjectLibrary(){
+  if(!project)return false;
+  try{
+    const items=getProjectLibrary(),copy=JSON.parse(JSON.stringify(project));copy.savedAt=new Date().toISOString();
+    const index=items.findIndex(item=>item.id===copy.id);
+    if(index>=0)items[index]=copy;else items.unshift(copy);
+    if(items.length>20)items.length=20;
+    localStorage.setItem(LIBRARY_KEY,JSON.stringify(items));renderProjectLibrary();return true;
+  }catch(e){notice("Nie udało się zapisać kopii w bibliotece. Zapis bieżącego projektu pozostaje dostępny.",true);return false;}
+}
+function syncBriefFromProject(){
+  $("topic").value=project.title||"";$("category").value=project.category||"wiedza";
+  $("duration").value=String(project.duration||60);$("format").value=project.format||"16:9";
+  $("tone").value=project.tone||"mroczny";mode=project.mode==="manual"?"manual":"auto";updateMode();
+}
+function openSavedProject(){
+  const id=$("savedProjects").value,item=getProjectLibrary().find(entry=>entry.id===id);
+  if(!item){notice("Wybierz zapisany projekt z biblioteki.",true);return;}
+  project=normaliseProject(item);syncBriefFromProject();render();$("workspace").hidden=false;
+  persistProject();void restoreStoredMedia();notice("Wczytano projekt z biblioteki zapisanych projektów.");
+}
+function deleteSavedProject(){
+  const id=$("savedProjects").value;if(!id){notice("Wybierz projekt, który chcesz usunąć.",true);return;}
+  try{
+    const items=getProjectLibrary(),next=items.filter(item=>item.id!==id);
+    localStorage.setItem(LIBRARY_KEY,JSON.stringify(next));renderProjectLibrary();void removeAllStoredMediaForProject(id);
+    notice("Usunięto kopię projektu z biblioteki. Bieżący projekt nie został zamknięty.");
+  }catch(e){notice("Nie udało się usunąć projektu z biblioteki.",true);}
+}
+
+function persistProject(){if(!project)return;project.script=$("script").value;project.version=2;try{localStorage.setItem(KEY,JSON.stringify(project));if(getProjectLibrary().some(item=>item.id===project.id))saveToProjectLibrary();return true;}catch(e){notice("Pamięć przeglądarki jest pełna. Zmniejsz liczbę dużych plików lub zapisz kopię JSON.",true);return false;}}
+function save(){if(!project)return;if(persistProject()&&saveToProjectLibrary())notice("Projekt zapisany w pamięci przeglądarki i dodany do biblioteki projektów.");}
 function downloadBlob(content,type,filename){const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1200);}
 function download(){if(!project)return;project.script=$("script").value;downloadBlob(JSON.stringify(project,null,2),"application/json","dark-video-projekt.json");}
 function downloadScript(){if(!project)return;project.script=$("script").value;downloadBlob(project.script,"text/plain;charset=utf-8","dark-video-scenariusz.txt");}
@@ -159,7 +209,9 @@ $("scenes").addEventListener("change",e=>{
   }
 });
 $("scenes").addEventListener("click",e=>{const b=e.target.closest("button[data-action]");if(!b||!project)return;const c=b.closest(".scene-card"),i=project.scenes.findIndex(s=>s.id===c.dataset.id);if(i<0)return;const a=b.dataset.action;if(a==="approve")project.scenes[i].approved=!project.scenes[i].approved;if(a==="delete"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);void removeStoredMedia(project.scenes[i].id);project.scenes.splice(i,1);}if(a==="clear-media"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);void removeStoredMedia(project.scenes[i].id);project.scenes[i].mediaName="";project.scenes[i].mediaType="";}if(a==="up"&&i>0)[project.scenes[i-1],project.scenes[i]]=[project.scenes[i],project.scenes[i-1]];if(a==="down"&&i<project.scenes.length-1)[project.scenes[i+1],project.scenes[i]]=[project.scenes[i],project.scenes[i+1]];render();persistProject();});
-$("saveProject").addEventListener("click",save);$("exportProject").addEventListener("click",download);$("exportScript").addEventListener("click",downloadScript);$("exportStoryboard").addEventListener("click",downloadStoryboard);$("importProject").addEventListener("change",e=>importFile(e.target.files[0]));$("editBrief").addEventListener("click",()=>$("createPanel").scrollIntoView({behavior:"smooth"}));
+$("saveProject").addEventListener("click",save);
+$("openSavedProject").addEventListener("click",openSavedProject);
+$("deleteSavedProject").addEventListener("click",deleteSavedProject);$("exportProject").addEventListener("click",download);$("exportScript").addEventListener("click",downloadScript);$("exportStoryboard").addEventListener("click",downloadStoryboard);$("importProject").addEventListener("change",e=>importFile(e.target.files[0]));$("editBrief").addEventListener("click",()=>$("createPanel").scrollIntoView({behavior:"smooth"}));
 $("splitScript").addEventListener("click",splitScriptIntoScenes);
 $("previewVoice").addEventListener("click",previewVoice);
 ["voiceSelect","voiceRate","voiceVolume","musicVolume","musicFadeIn","musicFadeOut"].forEach(id=>$(id).addEventListener("change",updateAudioSettings));
@@ -217,6 +269,6 @@ $("installApp").addEventListener("click",async()=>{if(!installPrompt)return;inst
 if("serviceWorker" in navigator && location.protocol!=="file:"){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));}
 try{$("apiUrl").value=localStorage.getItem(API_KEY)||"";$("renderUrl").value=localStorage.getItem(RENDER_KEY)||"";activeRenderJobId=localStorage.getItem(RENDER_JOB_KEY)||null;}catch(e){}
 try{const saved=localStorage.getItem(KEY);if(saved){const d=JSON.parse(saved);if(d&&[1,2].includes(d.version)&&Array.isArray(d.scenes)){project=normaliseProject(d);$("topic").value=d.title||"";$("category").value=d.category||"wiedza";$("duration").value=String(d.duration||60);$("format").value=d.format||"16:9";$("tone").value=d.tone||"mroczny";mode=d.mode==="manual"?"manual":"auto";updateMode();render();void restoreStoredMedia();$("workspace").hidden=false;notice("Przywrócono ostatni projekt z pamięci przeglądarki.");}}}catch(e){notice("Nie udało się odczytać zapisu. Możesz wczytać kopię JSON.",true);}
-loadVoices();if("speechSynthesis" in window)window.speechSynthesis.onvoiceschanged=loadVoices;
+renderProjectLibrary();loadVoices();if("speechSynthesis" in window)window.speechSynthesis.onvoiceschanged=loadVoices;
 if(activeRenderJobId){try{const savedRenderBase=localStorage.getItem(RENDER_KEY);if(savedRenderBase){$("renderStatus").hidden=false;$("renderStage").textContent="Wklej ponownie token dostępu, aby sprawdzić zapisane zadanie.";$("renderPercent").textContent="—";}}catch(e){}}
 })();

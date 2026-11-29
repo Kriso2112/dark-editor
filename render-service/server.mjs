@@ -181,7 +181,7 @@ async function render(input, onProgress = async () => {}) {
     await onProgress({progress:92,stage:"Łączenie filmu i ścieżek audio"});
     const list=path.join(dir,"concat.txt"),joined=path.join(dir,"joined.mp4"),subtitles=path.join(dir,"captions.srt"),output=path.join(dir,"dark-video.mp4");
     await writeFile(list,segments.map(file=>"file '"+file.replace(/'/g,"'\\''")+"'").join("\n"));
-    await writeFile(subtitles,"\\uFEFF"+subtitleEntries.join("\n"),"utf8");
+    await writeFile(subtitles,"\uFEFF"+subtitleEntries.join("\n"),"utf8");
     await run("ffmpeg",["-y","-f","concat","-safe","0","-i",list,"-c","copy",joined],90000);
     const fadeOut=Math.max(0,timeline-input.musicFadeOut),musicMeta=input.musicAssetId?await getAssetMeta(input.musicAssetId):null;
     let finalArgs,filter;

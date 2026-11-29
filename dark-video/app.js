@@ -141,7 +141,7 @@ function downloadBlob(content,type,filename){const blob=new Blob([content],{type
 function download(){if(!project)return;project.script=$("script").value;downloadBlob(JSON.stringify(project,null,2),"application/json","dark-video-projekt.json");}
 function downloadScript(){if(!project)return;project.script=$("script").value;downloadBlob(project.script,"text/plain;charset=utf-8","dark-video-scenariusz.txt");}
 function downloadStoryboard(){if(!project)return;const rows=[["Scena","Tytuł","Czas (s)","Narracja","Napisy ekranowe","Propozycja obrazu","Plik materiału","Zatwierdzona"],...project.scenes.map((s,i)=>[i+1,s.title,s.seconds,s.narration,s.subtitle||"",s.visual,s.mediaName||"",s.approved?"tak":"nie"])];const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");downloadBlob("\uFEFF"+csv,"text/csv;charset=utf-8","dark-video-storyboard.csv");}
-async function importFile(file){if(!file)return;try{const d=JSON.parse(await file.text());if(!d||![1,2].includes(d.version)||typeof d.title!=="string"||!Array.isArray(d.scenes)||typeof d.script!=="string")throw Error("Nieprawidłowy plik projektu DARK VIDEO.");project=normaliseProject(d);$("topic").value=project.title;$("category").value=project.category||"wiedza";$("duration").value=String(project.duration||60);$("format").value=project.format||"16:9";$("tone").value=project.tone||"mroczny";mode=project.mode==="manual"?"manual":"auto";updateMode();render();$("workspace").hidden=false;notice("Projekt wczytany. Zapisz go, aby zachować zmiany.");$("workspace").scrollIntoView({behavior:"smooth"});}catch(e){notice(e.message||"Nie udało się wczytać pliku.",true);}finally{$("importProject").value="";}}
+async function importFile(file){if(!file)return;try{const d=JSON.parse(await file.text());if(!d||![1,2].includes(d.version)||typeof d.title!=="string"||!Array.isArray(d.scenes)||typeof d.script!=="string")throw Error("Nieprawidłowy plik projektu DARK VIDEO.");project=normaliseProject(d);$("topic").value=project.title;$("category").value=project.category||"wiedza";$("duration").value=String(project.duration||60);$("format").value=project.format||"16:9";$("tone").value=project.tone||"mroczny";mode=project.mode==="manual"?"manual":"auto";updateMode();render();void restoreStoredMedia();$("workspace").hidden=false;notice("Projekt wczytany. Zapisz go, aby zachować zmiany.");$("workspace").scrollIntoView({behavior:"smooth"});}catch(e){notice(e.message||"Nie udało się wczytać pliku.",true);}finally{$("importProject").value="";}}
 $("generate").addEventListener("click",create);$("testApi").addEventListener("click",testApi);$("renderToken").addEventListener("change",e=>{renderToken=e.target.value;if(activeRenderJobId&&renderToken.trim()){try{void pollRenderJob(getRenderBase(),activeRenderJobId);}catch(err){}}});$("exportMp4").addEventListener("click",exportMp4);$("retryRender").addEventListener("click",retryRender);$("downloadRender").addEventListener("click",downloadRender);$("topic").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))create();});
 document.querySelectorAll("[data-mode]").forEach(b=>b.addEventListener("click",()=>{mode=b.dataset.mode;updateMode();}));
 $("script").addEventListener("input",()=>{$("wordCount").textContent=wordCount($("script").value)+" słów";if(project){project.script=$("script").value;persistProject();}});
@@ -154,7 +154,7 @@ $("scenes").addEventListener("change",e=>{
     if(!file.type.startsWith("image/")&&!file.type.startsWith("video/")){notice("Wybierz plik obrazu lub wideo.",true);return;}
     const previous=mediaUrls.get(scene.id);if(previous)URL.revokeObjectURL(previous.url);
     const url=URL.createObjectURL(file);mediaUrls.set(scene.id,{url,type:file.type});
-    scene.mediaName=file.name;scene.mediaType=file.type;void storeMediaFile(scene.id,file).catch(()=>notice("Podgląd działa, ale nie udało się zachować pliku po ponownym otwarciu.",true));render();persistProject();
+    scene.mediaName=file.name;scene.mediaType=file.type;void storeMediaFile(scene.id,file).then(()=>notice("Materiał dodany i zapisany lokalnie w tej przeglądarce.")).catch(()=>notice("Podgląd działa, ale nie udało się zachować pliku po ponownym otwarciu.",true));render();persistProject();
     notice("Materiał dodany. Po ponownym otwarciu projektu trzeba wskazać plik ponownie.");
   }
 });
@@ -164,10 +164,17 @@ $("splitScript").addEventListener("click",splitScriptIntoScenes);
 $("previewVoice").addEventListener("click",previewVoice);
 ["voiceSelect","voiceRate","voiceVolume","musicVolume","musicFadeIn","musicFadeOut"].forEach(id=>$(id).addEventListener("change",updateAudioSettings));
 ["voiceRate","voiceVolume","musicVolume","musicFadeIn","musicFadeOut"].forEach(id=>$(id).addEventListener("input",updateAudioSettings));
+$("clearMusic").addEventListener("click",()=>{
+  if(musicUrl)URL.revokeObjectURL(musicUrl);musicUrl="";
+  $("musicPreview").pause();$("musicPreview").removeAttribute("src");$("musicPreview").load();$("musicPreview").hidden=true;
+  $("musicFileName").textContent="Nie wybrano pliku";
+  if(project){project.music.fileName="";persistProject();void removeStoredMedia("__music__");}
+  notice("Usunięto podkład muzyczny z projektu.");
+});
 $("musicFile").addEventListener("change",e=>{
   const file=e.target.files&&e.target.files[0];if(!file)return;
   if(!file.type.startsWith("audio/")){notice("Wybierz plik audio.",true);return;}
-  if(musicUrl)URL.revokeObjectURL(musicUrl);musicUrl=URL.createObjectURL(file);void storeMediaFile("__music__",file).catch(()=>notice("Podkład działa w tej karcie, ale nie udało się zachować go po ponownym otwarciu.",true));
+  if(musicUrl)URL.revokeObjectURL(musicUrl);musicUrl=URL.createObjectURL(file);void storeMediaFile("__music__",file).then(()=>notice("Podkład dodany i zapisany lokalnie w tej przeglądarce.")).catch(()=>notice("Podkład działa w tej karcie, ale nie udało się zachować go po ponownym otwarciu.",true));
   $("musicPreview").src=musicUrl;$("musicPreview").hidden=false;$("musicFileName").textContent=file.name;
   if(project){project.music.fileName=file.name;persistProject();}
   notice("Podkład dodany do odsłuchu. Po ponownym otwarciu projektu wybierz plik ponownie.");
@@ -209,7 +216,7 @@ window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();ins
 $("installApp").addEventListener("click",async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$("installApp").hidden=true;});
 if("serviceWorker" in navigator && location.protocol!=="file:"){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));}
 try{$("apiUrl").value=localStorage.getItem(API_KEY)||"";$("renderUrl").value=localStorage.getItem(RENDER_KEY)||"";activeRenderJobId=localStorage.getItem(RENDER_JOB_KEY)||null;}catch(e){}
-try{const saved=localStorage.getItem(KEY);if(saved){const d=JSON.parse(saved);if(d&&[1,2].includes(d.version)&&Array.isArray(d.scenes)){project=normaliseProject(d);$("topic").value=d.title||"";$("category").value=d.category||"wiedza";$("duration").value=String(d.duration||60);$("format").value=d.format||"16:9";$("tone").value=d.tone||"mroczny";mode=d.mode==="manual"?"manual":"auto";updateMode();render();$("workspace").hidden=false;notice("Przywrócono ostatni projekt z pamięci przeglądarki.");}}}catch(e){notice("Nie udało się odczytać zapisu. Możesz wczytać kopię JSON.",true);}
+try{const saved=localStorage.getItem(KEY);if(saved){const d=JSON.parse(saved);if(d&&[1,2].includes(d.version)&&Array.isArray(d.scenes)){project=normaliseProject(d);$("topic").value=d.title||"";$("category").value=d.category||"wiedza";$("duration").value=String(d.duration||60);$("format").value=d.format||"16:9";$("tone").value=d.tone||"mroczny";mode=d.mode==="manual"?"manual":"auto";updateMode();render();void restoreStoredMedia();$("workspace").hidden=false;notice("Przywrócono ostatni projekt z pamięci przeglądarki.");}}}catch(e){notice("Nie udało się odczytać zapisu. Możesz wczytać kopię JSON.",true);}
 loadVoices();if("speechSynthesis" in window)window.speechSynthesis.onvoiceschanged=loadVoices;
 if(activeRenderJobId){try{const savedRenderBase=localStorage.getItem(RENDER_KEY);if(savedRenderBase){$("renderStatus").hidden=false;$("renderStage").textContent="Wklej ponownie token dostępu, aby sprawdzić zapisane zadanie.";$("renderPercent").textContent="—";}}catch(e){}}
 })();

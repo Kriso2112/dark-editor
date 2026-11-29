@@ -79,7 +79,7 @@ function routeCost(endpoint,payload,env){
   const providerUrl=new URL(env[cfg.url]);if(providerUrl.protocol!=="https:")throw new Error("Adres dostawcy AI musi używać HTTPS."); if(env[cfg.price]===undefined||String(env[cfg.price]).trim()==="")throw new Error("Brak prawidłowej stawki kosztowej dla tej usługi.");const unit=Number(env[cfg.price]);if(!Number.isFinite(unit)||unit<0)throw new Error("Brak prawidłowej stawki kosztowej dla tej usługi.");const roundUp=value=>Math.ceil(value*100)/100;
   if(endpoint==="/api/ai/tts"){if(typeof payload?.text!=="string"||!payload.text.trim()||payload.text.length>10000)throw new Error("Tekst lektora musi mieć od 1 do 10 000 znaków.");return roundUp(payload.text.length/1000*unit);}
   if(endpoint==="/api/ai/image"){if(typeof payload?.prompt!=="string"||!payload.prompt.trim()||payload.prompt.length>4000)throw new Error("Opis obrazu musi mieć od 1 do 4 000 znaków.");return roundUp(unit);}
-  if(endpoint==="/api/ai/video"){const seconds=Math.max(1,Math.min(30,Number(payload?.scene?.seconds)||5));if(typeof payload?.prompt!=="string"||!payload.prompt.trim()||payload.prompt.length>4000)throw new Error("Opis filmu musi mieć od 1 do 4 000 znaków.");return roundUp(seconds*unit);}
+  if(endpoint==="/api/ai/video"){const requested=Number(payload?.scene?.seconds)||5;if(requested<1||requested>30)throw new Error("Pojedynczy klip AI może mieć od 1 do 30 sekund. Podziel scenę na krótsze ujęcia.");const seconds=requested;if(typeof payload?.prompt!=="string"||!payload.prompt.trim()||payload.prompt.length>4000)throw new Error("Opis filmu musi mieć od 1 do 4 000 znaków.");return roundUp(seconds*unit);}
   throw new Error("Nieobsługiwana usługa AI.");
 }
 async function quoteGuard(env,action,body){

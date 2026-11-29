@@ -167,7 +167,7 @@ $("previewVoice").addEventListener("click",previewVoice);
 $("clearMusic").addEventListener("click",()=>{
   if(musicUrl)URL.revokeObjectURL(musicUrl);musicUrl="";
   $("musicPreview").pause();$("musicPreview").removeAttribute("src");$("musicPreview").load();$("musicPreview").hidden=true;
-  $("musicFileName").textContent="Nie wybrano pliku";
+  $("musicFileName").textContent="Nie wybrano pliku";$("musicFile").value="";
   if(project){project.music.fileName="";persistProject();void removeStoredMedia("__music__");}
   notice("Usunięto podkład muzyczny z projektu.");
 });

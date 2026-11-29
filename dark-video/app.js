@@ -1,7 +1,65 @@
 (() => {
 "use strict";
 const $=id=>document.getElementById(id), KEY="darkVideoDemoProjectV1", API_KEY="darkVideoApiBaseV1", RENDER_KEY="darkVideoRenderBaseV1";
-let mode="auto", project=null, activeRenderJobId=null, renderToken=""; const RENDER_JOB_KEY="darkVideoRenderJobV1"; const mediaUrls=new Map(); let musicUrl="";
+let mode="auto", project=null, activeRenderJobId=null, renderToken=""; 
+const RENDER_JOB_KEY="darkVideoRenderJobV1"; const mediaUrls=new Map(); let musicUrl=""; let mediaDbPromise=null;
+function openMediaDb(){
+  if(!("indexedDB" in window))return Promise.reject(new Error("Ta przeglądarka nie obsługuje lokalnego magazynu plików."));
+  if(!mediaDbPromise)mediaDbPromise=new Promise((resolve,reject)=>{
+    const request=indexedDB.open("darkVideoAssetsV1",1);
+    request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains("assets"))db.createObjectStore("assets",{keyPath:"key"});};
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>{mediaDbPromise=null;reject(request.error||new Error("Nie można otworzyć magazynu plików."));};
+  });
+  return mediaDbPromise;
+}
+function transactionDone(tx){
+  return new Promise((resolve,reject)=>{
+    tx.oncomplete=()=>resolve();
+    tx.onerror=()=>reject(tx.error||new Error("Błąd zapisu pliku."));
+    tx.onabort=()=>reject(tx.error||new Error("Zapis pliku został przerwany."));
+  });
+}
+function requestResult(request){
+  return new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||new Error("Nie można odczytać pliku."));});
+}
+async function storeMediaFile(slot,file){
+  if(!project?.id)throw new Error("Projekt nie ma identyfikatora.");
+  const db=await openMediaDb(),tx=db.transaction("assets","readwrite"),done=transactionDone(tx);
+  tx.objectStore("assets").put({key:project.id+":"+slot,projectId:project.id,slot,name:file.name,type:file.type,blob:file});
+  await done;
+}
+async function removeStoredMedia(slot){
+  if(!project?.id)return;
+  try{const db=await openMediaDb(),tx=db.transaction("assets","readwrite"),done=transactionDone(tx);tx.objectStore("assets").delete(project.id+":"+slot);await done;}catch(e){notice("Nie udało się usunąć kopii pliku z pamięci przeglądarki.",true);}
+}
+async function restoreStoredMedia(){
+  if(!project?.id||!("indexedDB" in window))return;
+  const projectId=project.id;
+  try{
+    const db=await openMediaDb(),tx=db.transaction("assets","readonly");
+    const records=await requestResult(tx.objectStore("assets").getAll());
+    if(!project||project.id!==projectId)return;
+    let sceneRestored=false;
+    for(const record of records){
+      if(record.projectId!==projectId||!record.blob)continue;
+      if(record.slot==="__music__"){
+        if(musicUrl)URL.revokeObjectURL(musicUrl);
+        musicUrl=URL.createObjectURL(record.blob);
+        $("musicPreview").src=musicUrl;$("musicPreview").hidden=false;
+        $("musicFileName").textContent=record.name||project.music.fileName||"Podkład muzyczny";
+      }else{
+        const scene=project.scenes.find(item=>item.id===record.slot);
+        if(!scene)continue;
+        const old=mediaUrls.get(scene.id);if(old)URL.revokeObjectURL(old.url);
+        mediaUrls.set(scene.id,{url:URL.createObjectURL(record.blob),type:record.type||scene.mediaType||""});
+        scene.mediaName=record.name||scene.mediaName;scene.mediaType=record.type||scene.mediaType;sceneRestored=true;
+      }
+    }
+    if(sceneRestored)render();
+  }catch(e){notice("Nie udało się przywrócić części plików z pamięci przeglądarki. Wskaż je ponownie.",true);}
+}
+
 const templates={
 wiedza:[["Mocne otwarcie","Zacznij od pytania, które podważa to, co widz uważa za oczywiste."],["Kontekst","Przedstaw temat i wyjaśnij, dlaczego od lat budzi zainteresowanie."],["Najważniejsze tropy","Pokaż najciekawsze fakty, odkrycia lub hipotezy. Oddziel fakty od spekulacji."],["Co wiemy naprawdę?","Zestaw popularne opowieści z tym, co mówią wiarygodne źródła."],["Finał","Zostaw widza z mocną myślą i pytaniem do dyskusji."]],
 dokument:[["Wprowadzenie","Pokaż bohatera lub zjawisko i nakreśl stawkę opowieści."],["Tło wydarzeń","Wyjaśnij miejsce, czas i okoliczności."],["Świadectwa i fakty","Przedstaw dostępne dowody, relacje i kontekst."],["Punkt zwrotny","Ujawnij informację, która zmienia perspektywę."],["Podsumowanie","Zbierz wnioski i wskaż, co pozostaje niewyjaśnione."]],
@@ -33,7 +91,7 @@ project={version:2,title:topic,category,duration,format:$("format").value,tone:$
 render();persistProject();notice("Gotowe! Przygotowano szkic scenariusza i storyboardu. To lokalny szablon demonstracyjny, nie wynik modelu AI.");$("workspace").hidden=false;$("workspace").scrollIntoView({behavior:"smooth",block:"start"});
 }
 function normaliseProject(data){
-  const p={...data,version:2,mode:data.mode==="manual"?"manual":"auto"};
+  const p={...data,id:String(data.id||"project-"+Date.now()+"-"+Math.random().toString(36).slice(2,8)),version:2,mode:data.mode==="manual"?"manual":"auto"};
   p.voice={name:"",rate:1,volume:1,...(data.voice||{})};
   p.music={volume:0.22,fadeIn:2,fadeOut:3,fileName:"",...(data.music||{})};
   p.scenes=(Array.isArray(data.scenes)?data.scenes:[]).map((s,i)=>({
@@ -96,11 +154,11 @@ $("scenes").addEventListener("change",e=>{
     if(!file.type.startsWith("image/")&&!file.type.startsWith("video/")){notice("Wybierz plik obrazu lub wideo.",true);return;}
     const previous=mediaUrls.get(scene.id);if(previous)URL.revokeObjectURL(previous.url);
     const url=URL.createObjectURL(file);mediaUrls.set(scene.id,{url,type:file.type});
-    scene.mediaName=file.name;scene.mediaType=file.type;render();persistProject();
+    scene.mediaName=file.name;scene.mediaType=file.type;void storeMediaFile(scene.id,file).catch(()=>notice("Podgląd działa, ale nie udało się zachować pliku po ponownym otwarciu.",true));render();persistProject();
     notice("Materiał dodany. Po ponownym otwarciu projektu trzeba wskazać plik ponownie.");
   }
 });
-$("scenes").addEventListener("click",e=>{const b=e.target.closest("button[data-action]");if(!b||!project)return;const c=b.closest(".scene-card"),i=project.scenes.findIndex(s=>s.id===c.dataset.id);if(i<0)return;const a=b.dataset.action;if(a==="approve")project.scenes[i].approved=!project.scenes[i].approved;if(a==="delete"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);project.scenes.splice(i,1);}if(a==="clear-media"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);project.scenes[i].mediaName="";project.scenes[i].mediaType="";}if(a==="up"&&i>0)[project.scenes[i-1],project.scenes[i]]=[project.scenes[i],project.scenes[i-1]];if(a==="down"&&i<project.scenes.length-1)[project.scenes[i+1],project.scenes[i]]=[project.scenes[i],project.scenes[i+1]];render();persistProject();});
+$("scenes").addEventListener("click",e=>{const b=e.target.closest("button[data-action]");if(!b||!project)return;const c=b.closest(".scene-card"),i=project.scenes.findIndex(s=>s.id===c.dataset.id);if(i<0)return;const a=b.dataset.action;if(a==="approve")project.scenes[i].approved=!project.scenes[i].approved;if(a==="delete"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);void removeStoredMedia(project.scenes[i].id);project.scenes.splice(i,1);}if(a==="clear-media"){const old=mediaUrls.get(project.scenes[i].id);if(old)URL.revokeObjectURL(old.url);mediaUrls.delete(project.scenes[i].id);void removeStoredMedia(project.scenes[i].id);project.scenes[i].mediaName="";project.scenes[i].mediaType="";}if(a==="up"&&i>0)[project.scenes[i-1],project.scenes[i]]=[project.scenes[i],project.scenes[i-1]];if(a==="down"&&i<project.scenes.length-1)[project.scenes[i+1],project.scenes[i]]=[project.scenes[i],project.scenes[i+1]];render();persistProject();});
 $("saveProject").addEventListener("click",save);$("exportProject").addEventListener("click",download);$("exportScript").addEventListener("click",downloadScript);$("exportStoryboard").addEventListener("click",downloadStoryboard);$("importProject").addEventListener("change",e=>importFile(e.target.files[0]));$("editBrief").addEventListener("click",()=>$("createPanel").scrollIntoView({behavior:"smooth"}));
 $("splitScript").addEventListener("click",splitScriptIntoScenes);
 $("previewVoice").addEventListener("click",previewVoice);
@@ -109,7 +167,7 @@ $("previewVoice").addEventListener("click",previewVoice);
 $("musicFile").addEventListener("change",e=>{
   const file=e.target.files&&e.target.files[0];if(!file)return;
   if(!file.type.startsWith("audio/")){notice("Wybierz plik audio.",true);return;}
-  if(musicUrl)URL.revokeObjectURL(musicUrl);musicUrl=URL.createObjectURL(file);
+  if(musicUrl)URL.revokeObjectURL(musicUrl);musicUrl=URL.createObjectURL(file);void storeMediaFile("__music__",file).catch(()=>notice("Podkład działa w tej karcie, ale nie udało się zachować go po ponownym otwarciu.",true));
   $("musicPreview").src=musicUrl;$("musicPreview").hidden=false;$("musicFileName").textContent=file.name;
   if(project){project.music.fileName=file.name;persistProject();}
   notice("Podkład dodany do odsłuchu. Po ponownym otwarciu projektu wybierz plik ponownie.");

@@ -1,6 +1,6 @@
 # DARK AI Worker — authenticated provider gateway
 
-Cloudflare Worker API for DARK VIDEO. The Worker is not deployed and contains no credentials. AI providers are optional and remain unavailable until their URLs, server-side secrets, price variables, and the one-time quote KV namespace are configured.
+Cloudflare Worker API for DARK VIDEO. The Worker is not deployed and contains no credentials. AI providers are optional and remain unavailable until their URLs, server-side secrets, price variables, and the one-time quote Durable Object are configured.
 
 ## Routes
 
@@ -34,21 +34,17 @@ The provider endpoint receives the original request JSON with its server-side pr
 
 No API key is ever sent to the browser or committed to Git.
 
-## One-time quote storage
+## Atomic one-time quote storage
 
-Create a Cloudflare KV namespace and bind it as `AI_QUOTES` in `wrangler.jsonc`:
+The Worker uses the `AIQuoteGuard` Durable Object, configured in `wrangler.jsonc`. Its storage transaction consumes each quote token atomically, so two simultaneous requests cannot both redeem the same approval. Tokens expire after five minutes and are tied to the exact endpoint and payload hash.
 
-```sh
-npx wrangler kv namespace create AI_QUOTES
-```
-
-Copy the returned namespace ID into the binding. Do not commit credentials. Quote tokens expire after five minutes, are tied to the exact route and request payload hash, and are deleted before a provider call so they cannot be replayed. If KV is missing, quote creation fails closed.
+The Wrangler configuration includes the Durable Object binding and the first SQLite-class migration. Keep this binding enabled in every deployed environment. If the binding is missing, quote creation fails closed.
 
 ## Secure setup checklist
 
 1. Configure exact `ALLOWED_ORIGIN` for the deployed HTTPS PWA origin.
 2. Set `DARK_AI_ACCESS_TOKEN` as a strong Worker secret (generate a unique random value of at least 32 bytes).
-3. Configure the `AI_QUOTES` KV binding.
+3. Configure the `AI_QUOTE_GUARD KV` Durable Object binding.
 4. Configure only the providers you intend to use; add their HTTPS URLs, API secrets, and verified PLN price values.
 5. Keep all paid provider secrets on the server. Never place them in browser code or project JSON.
 6. Verify `GET /api/health` reports the expected adapter booleans and quote storage.
@@ -57,7 +53,7 @@ Copy the returned namespace ID into the binding. Do not commit credentials. Quot
 
 ## Local development and tests
 
-Install Wrangler in this folder and run `npx wrangler dev`. Use a local `.dev.vars` file for secrets; never commit it. The quote KV binding must be configured for quote tests against a local Worker.
+Install Wrangler in this folder and run `npx wrangler dev`. Use a local `.dev.vars` file for secrets; never commit it. The quote Durable Object binding must be configured for quote tests against a local Worker.
 
 From the repository root run `npm run test:dark-ai`.
 

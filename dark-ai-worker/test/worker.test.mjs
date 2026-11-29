@@ -1,8 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker from "../src/index.js";
+import worker, { AIQuoteGuard } from "../src/index.js";
 
 const env = {};
+function makeQuoteGuard(){
+  const values=new Map();
+  const storage={
+    async put(key,value){values.set(key,value);},
+    async get(key){return values.get(key);},
+    async delete(key){values.delete(key);},
+    async transaction(callback){return callback({get:async key=>values.get(key),delete:async key=>values.delete(key)});}
+  };
+  const instance=new AIQuoteGuard({storage});
+  return {idFromName:()=> "test-quote-guard",get:()=>({fetch:request=>instance.fetch(request)})};
+}
+
 const brief = { topic: "Tajemnice piramid", category: "wiedza", duration: 60, format: "16:9", tone: "mroczny", mode: "auto" };
 
 test("health endpoint reports safe mock mode by default", async () => {
@@ -45,9 +57,7 @@ test("rejects unapproved browser origins when paid credentials are configured", 
 
 
 test("quotes and consumes a one-time cost approval before proxying an AI image", async () => {
-  const values = new Map();
-  const kv = { async put(key,value){values.set(key,value);}, async get(key){return values.get(key)||null;}, async delete(key){values.delete(key);} };
-  const providerEnv = { DARK_AI_ACCESS_TOKEN:"test-token", AI_QUOTES:kv, AI_IMAGE_URL:"https://provider.test/image", AI_IMAGE_API_KEY:"provider-secret", AI_IMAGE_PRICE_PLN:"0.25", ALLOWED_ORIGIN:"https://example.test" };
+  const providerEnv = { DARK_AI_ACCESS_TOKEN:"test-token", AI_QUOTE_GUARD:makeQuoteGuard(), AI_IMAGE_URL:"https://provider.test/image", AI_IMAGE_API_KEY:"provider-secret", AI_IMAGE_PRICE_PLN:"0.25", ALLOWED_ORIGIN:"https://example.test" };
   const payload = { prompt:"A cinematic old castle at night", scene:{title:"Castle",narration:"A castle",seconds:5}, project:{title:"Test",format:"16:9",tone:"mroczny"} };
   const denied = await worker.fetch(new Request("https://worker.test/api/ai/quote",{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.test"},body:JSON.stringify({endpoint:"/api/ai/image",payload})}),providerEnv);
   assert.equal(denied.status,401);
@@ -73,8 +83,7 @@ test("quotes and consumes a one-time cost approval before proxying an AI image",
 });
 
 test("blocks AI generation if no one-time quote exists", async () => {
-  const kv={async put(){},async get(){return null;},async delete(){}};
-  const providerEnv={DARK_AI_ACCESS_TOKEN:"test-token",AI_QUOTES:kv,AI_IMAGE_URL:"https://provider.test/image",AI_IMAGE_API_KEY:"secret",AI_IMAGE_PRICE_PLN:"0.1"};
+  const providerEnv={DARK_AI_ACCESS_TOKEN:"test-token",AI_QUOTE_GUARD:makeQuoteGuard(),AI_IMAGE_URL:"https://provider.test/image",AI_IMAGE_API_KEY:"secret",AI_IMAGE_PRICE_PLN:"0.1"};
   const response=await worker.fetch(new Request("https://worker.test/api/ai/image",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer test-token","X-AI-Cost-Consent":"missing"},body:JSON.stringify({prompt:"Castle",scene:{seconds:4},project:{format:"16:9"}})}),providerEnv);
   assert.equal(response.status,402);
 });
@@ -86,9 +95,7 @@ test("requires an exact origin when any media provider credentials are configure
 });
 
 test("rejects a provider price change after a quote was issued", async () => {
-  const values=new Map();
-  const kv={async put(k,v){values.set(k,v);},async get(k){return values.get(k)||null;},async delete(k){values.delete(k);}};
-  const env={DARK_AI_ACCESS_TOKEN:"test-token",AI_QUOTES:kv,AI_IMAGE_URL:"https://provider.test/image",AI_IMAGE_API_KEY:"provider-secret",AI_IMAGE_PRICE_PLN:"0.25",ALLOWED_ORIGIN:"https://example.test"};
+  const env={DARK_AI_ACCESS_TOKEN:"test-token",AI_QUOTE_GUARD:makeQuoteGuard(),AI_IMAGE_URL:"https://provider.test/image",AI_IMAGE_API_KEY:"provider-secret",AI_IMAGE_PRICE_PLN:"0.25",ALLOWED_ORIGIN:"https://example.test"};
   const payload={prompt:"A night castle",scene:{title:"Castle",narration:"A castle",seconds:5},project:{title:"Test",format:"16:9",tone:"mroczny"}};
   const quoteResponse=await worker.fetch(new Request("https://worker.test/api/ai/quote",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer test-token"},body:JSON.stringify({endpoint:"/api/ai/image",payload})}),env);
   const quote=await quoteResponse.json();env.AI_IMAGE_PRICE_PLN="0.50";

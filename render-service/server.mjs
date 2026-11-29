@@ -119,7 +119,7 @@ async function storeUploadedAsset(req) {
   if(!bytes.length)throw Object.assign(new Error("Przesłany plik jest pusty."),{status:400});
   await mkdir(path.join(JOBS_DIR,"assets"),{recursive:true});
   if(await directoryBytes()+bytes.length>MAX_STORAGE_BYTES)throw Object.assign(new Error("Brak miejsca na zapis materiału w rendererze."),{status:507});
-  const id=randomUUID(),extension=spec[0],name=String(req.headers["x-file-name"]||"material").slice(0,160).replace(/[\\/\\r\\n]/g,"_");
+  const id=randomUUID(),extension=spec[0],name=String(req.headers["x-file-name"]||"material").slice(0,160).replace(/[^a-zA-Z0-9._ -]/g,"_");
   await writeFile(path.join(JOBS_DIR,"assets",id+"."+extension),bytes,{flag:"wx"});
   const meta={id,type,kind:spec[1],extension,name,size:bytes.length,createdAt:new Date().toISOString()};
   await writeFile(path.join(JOBS_DIR,"assets",id+".json"),JSON.stringify(meta),{flag:"wx"});
@@ -189,7 +189,8 @@ async function render(input, onProgress = async () => {}) {
       if(!musicMeta.type.startsWith("audio/"))throw Object.assign(new Error("Podkład muzyczny nie jest plikiem audio."),{status:400});
       const musicPath=path.join(JOBS_DIR,"assets",input.musicAssetId+"."+musicMeta.extension),vol=input.musicVolume,fadeIn=Math.min(input.musicFadeIn,timeline);
       finalArgs=["-y","-i",joined,"-i",subtitles,"-stream_loop","-1","-i",musicPath];
-      filter="[0:a]volume=1.0[voice];[2:a]volume="+vol+",afade=t=in:st=0:d="+fadeIn+",afade=t=out:st="+fadeOut+":d="+Math.min(input.musicFadeOut,timeline)+"[bed];[voice][bed]amix=inputs=2:duration=first:dropout_transition=2[mix]";
+      const musicFx=[];if(fadeIn>0)musicFx.push("afade=t=in:st=0:d="+fadeIn);if(input.musicFadeOut>0)musicFx.push("afade=t=out:st="+fadeOut+":d="+Math.min(input.musicFadeOut,timeline));
+      filter="[0:a]volume=1.0[voice];[2:a]volume="+vol+(musicFx.length?","+musicFx.join(","):"")+"[bed];[voice][bed]amix=inputs=2:duration=first:dropout_transition=2[mix]";
     }else{
       const ambience="aevalsrc=0.025*sin(2*PI*55*t)+0.012*sin(2*PI*82.41*t)+0.008*sin(2*PI*110*t):s=44100:d="+timeline;
       finalArgs=["-y","-i",joined,"-i",subtitles,"-f","lavfi","-i",ambience];

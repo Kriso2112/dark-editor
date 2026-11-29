@@ -153,11 +153,13 @@ test("uploads an AI scene image and music file and uses them in the final MP4 re
   await waitReady();
   const dir=await mkdtemp(path.join(os.tmpdir(),"dark-video-assets-test-"));
   try {
-    const imagePath=path.join(dir,"scene.png"),musicPath=path.join(dir,"music.wav");
+    const imagePath=path.join(dir,"scene.png"),musicPath=path.join(dir,"music.wav"),voicePath=path.join(dir,"voice.wav");
     const imageResult=spawnSync("ffmpeg",["-y","-f","lavfi","-i","color=c=red:s=160x90","-frames:v","1",imagePath],{encoding:"utf8"});
     assert.equal(imageResult.status,0,imageResult.stderr);
     const musicResult=spawnSync("espeak-ng",["-v","pl","-w",musicPath,"Testowy podkład muzyczny."],{encoding:"utf8"});
     assert.equal(musicResult.status,0,musicResult.stderr);
+    const voiceResult=spawnSync("espeak-ng",["-v","pl","-w",voicePath,"Testowy naturalny plik lektora sceny."],{encoding:"utf8"});
+    assert.equal(voiceResult.status,0,voiceResult.stderr);
     const imageUpload=await apiFetch(base+"/api/assets",{method:"POST",headers:{"Content-Type":"image/png","X-File-Name":"ai-scene.png"},body:await (await import("node:fs/promises")).readFile(imagePath)});
     assert.equal(imageUpload.status,201);
     const imageAsset=await imageUpload.json();
@@ -165,7 +167,10 @@ test("uploads an AI scene image and music file and uses them in the final MP4 re
     const musicUpload=await apiFetch(base+"/api/assets",{method:"POST",headers:{"Content-Type":"audio/wav","X-File-Name":"music.wav"},body:await (await import("node:fs/promises")).readFile(musicPath)});
     assert.equal(musicUpload.status,201);
     const musicAsset=await musicUpload.json();
-    const created=await apiFetch(base+"/api/render/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic:"Materiały AI",format:"16:9",musicAssetId:musicAsset.assetId,musicVolume:0.12,musicFadeIn:0.2,musicFadeOut:0.2,scenes:[{title:"Obraz wygenerowany",narration:"To jest test filmu z obrazem i muzyką.",subtitle:"Podpis sceny AI",seconds:3,mediaAssetId:imageAsset.assetId}]})});
+    const voiceUpload=await apiFetch(base+"/api/assets",{method:"POST",headers:{"Content-Type":"audio/wav","X-File-Name":"voice.wav"},body:await readFile(voicePath)});
+    assert.equal(voiceUpload.status,201);
+    const voiceAsset=await voiceUpload.json();
+    const created=await apiFetch(base+"/api/render/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic:"Materiały AI",format:"16:9",musicAssetId:musicAsset.assetId,musicVolume:0.12,musicFadeIn:0.2,musicFadeOut:0.2,scenes:[{title:"Obraz wygenerowany",narration:"To jest test filmu z obrazem i muzyką.",subtitle:"Podpis sceny AI",seconds:3,mediaAssetId:imageAsset.assetId,voiceAssetId:voiceAsset.assetId}]})});
     assert.equal(created.status,202);
     const job=await created.json();let current=job;
     for(let i=0;i<180&&current.status!=="completed"&&current.status!=="failed";i++){

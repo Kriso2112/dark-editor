@@ -1,8 +1,8 @@
 # DARK VIDEO — implementation status
 
-Updated: 2026-11-28
-Branch: feature/dark-video-secure-staging-hardening (based on feature/dark-video-multipart-render-clean)
-Pull request: https://github.com/Kriso2112/dark-editor/pull/15 (draft); underlying multi-part renderer remains in draft PR #14.
+Updated: 2026-11-29
+Branch: feature/dark-video-editor-complete (based on feature/dark-video-secure-staging-hardening)
+Pull request: https://github.com/Kriso2112/dark-editor/pull/16 (draft).
 
 ## Implemented in this branch
 
@@ -65,3 +65,19 @@ Do not report a percentage for the whole product based only on code additions. D
 - Kolejka obsługuje jedną instancję renderera i do 25 oczekujących zadań. Przechowuje do 100 zadań, a ukończone/nieudane starsze niż 7 dni usuwa przy starcie usługi lub przyjmowaniu kolejnego zadania. Nie ma jeszcze anulowania ani obsługi wieloinstancyjnej.
 - Poprawki bezpieczeństwa i przygotowanie prywatnego stagingu są na osobnej gałęzi; PR zostanie otwarty jako draft do gałęzi `feature/dark-video-first-film-mvp`. CI musi przejść przed uznaniem ich za zweryfikowane.
 - W Dockerze dane kolejki są zapisywane pod `/data/render-jobs`; wymagany jest trwały wolumen `/data`. Nie wykonano deployu ani testu na fizycznym Androidzie.
+
+
+## DARK VIDEO editor workspace — 2026-11-29
+
+- Per-scene narration, subtitle text, visual description, duration, approval, ordering, deletion and media selection.
+- Browser preview of selected scene images/videos, with binary files stored locally in IndexedDB where supported.
+- Browser speech preview with selected available voice, rate and volume preferences.
+- Local music selection and preview, saved volume/fade preferences, and remove control; the final audio mix is not yet connected to this editor workspace.
+- Script-to-scenes splitting and an empty starting scene in manual mode; manual mode stays local even if an API URL is configured.
+- Version 2 project model with version 1 JSON import compatibility.
+- Local project library for up to 20 saved copies, with open and delete actions.
+- Project JSON includes structure and settings, not binary media. IndexedDB media is retained in the same browser profile; JSON imports on another device require selecting the media again.
+- Updated the PWA shell cache to v6 and enabled browser-test workflow triggers for this branch and its pull request target.
+- Playwright browser CI: 30 tests passed on the current editor feature branch (2026-11-29). This is automated browser coverage, not physical-device verification.
+
+This remains an editor workspace milestone, not a finished production service: AI asset generation, neural Polish TTS, final audio mixing, public renderer deployment and MP4/Android verification are not claimed as complete.

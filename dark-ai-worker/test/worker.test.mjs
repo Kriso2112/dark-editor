@@ -42,3 +42,39 @@ test("rejects unapproved browser origins when paid credentials are configured", 
   const response = await worker.fetch(new Request("https://worker.test/api/health", { headers: { Origin: "https://attacker.test" } }), paidEnv);
   assert.equal(response.status, 403);
 });
+
+
+test("quotes and consumes a one-time cost approval before proxying an AI image", async () => {
+  const values = new Map();
+  const kv = { async put(key,value){values.set(key,value);}, async get(key){return values.get(key)||null;}, async delete(key){values.delete(key);} };
+  const providerEnv = { DARK_AI_ACCESS_TOKEN:"test-token", AI_QUOTES:kv, AI_IMAGE_URL:"https://provider.test/image", AI_IMAGE_API_KEY:"provider-secret", AI_IMAGE_PRICE_PLN:"0.25", ALLOWED_ORIGIN:"https://example.test" };
+  const payload = { prompt:"A cinematic old castle at night", scene:{title:"Castle",narration:"A castle",seconds:5}, project:{title:"Test",format:"16:9",tone:"mroczny"} };
+  const denied = await worker.fetch(new Request("https://worker.test/api/ai/quote",{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.test"},body:JSON.stringify({endpoint:"/api/ai/image",payload})}),providerEnv);
+  assert.equal(denied.status,401);
+  const quoteResponse = await worker.fetch(new Request("https://worker.test/api/ai/quote",{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.test",Authorization:"Bearer test-token"},body:JSON.stringify({endpoint:"/api/ai/image",payload})}),providerEnv);
+  assert.equal(quoteResponse.status,200);
+  const quote = await quoteResponse.json();
+  assert.equal(quote.amount,0.25);
+  assert.equal(quote.currency,"PLN");
+  assert.ok(quote.consentToken);
+  let providerCalls=0,previousFetch=globalThis.fetch;
+  globalThis.fetch=async (url,options)=>{providerCalls++;assert.equal(url,"https://provider.test/image");assert.equal(options.headers.Authorization,"Bearer provider-secret");return new Response(new Uint8Array([137,80,78,71,13,10,26,10]),{status:200,headers:{"Content-Type":"image/png"}});};
+  try {
+    const generationPayload={...payload,costQuoteId:quote.quoteId};
+    const request=new Request("https://worker.test/api/ai/image",{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.test",Authorization:"Bearer test-token","X-AI-Cost-Consent":quote.consentToken},body:JSON.stringify(generationPayload)});
+    const generated=await worker.fetch(request,providerEnv);
+    assert.equal(generated.status,200);
+    assert.equal(generated.headers.get("Content-Type"),"image/png");
+    assert.equal(providerCalls,1);
+    const replay=await worker.fetch(new Request("https://worker.test/api/ai/image",{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.test",Authorization:"Bearer test-token","X-AI-Cost-Consent":quote.consentToken},body:JSON.stringify(generationPayload)}),providerEnv);
+    assert.equal(replay.status,402);
+    assert.equal(providerCalls,1);
+  } finally { globalThis.fetch=previousFetch; }
+});
+
+test("blocks AI generation if no one-time quote exists", async () => {
+  const kv={async put(){},async get(){return null;},async delete(){}};
+  const providerEnv={DARK_AI_ACCESS_TOKEN:"test-token",AI_QUOTES:kv,AI_IMAGE_URL:"https://provider.test/image",AI_IMAGE_API_KEY:"secret",AI_IMAGE_PRICE_PLN:"0.1"};
+  const response=await worker.fetch(new Request("https://worker.test/api/ai/image",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer test-token","X-AI-Cost-Consent":"missing"},body:JSON.stringify({prompt:"Castle",scene:{seconds:4},project:{format:"16:9"}})}),providerEnv);
+  assert.equal(response.status,402);
+});

@@ -208,9 +208,9 @@ test("splits a script into editable scenes", async ({ page }) => {
 test("stores voice and music settings in the project", async ({ page }) => {
   await page.locator("#topic").fill("Ustawienia dźwięku");
   await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
-  await page.locator("#voiceRate").fill("1.2");
-  await page.locator("#voiceVolume").fill("0.8");
-  await page.locator("#musicVolume").fill("0.3");
+  for (const [id,value] of [["voiceRate","1.2"],["voiceVolume","0.8"],["musicVolume","0.3"]]) {
+    await page.locator("#"+id).evaluate((el,value)=>{el.value=value;el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));},value);
+  }
   await page.reload();
   await expect(page.locator("#voiceRate")).toHaveValue("1.2");
   await expect(page.locator("#voiceVolume")).toHaveValue("0.8");

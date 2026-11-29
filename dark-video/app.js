@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 const $=id=>document.getElementById(id), KEY="darkVideoDemoProjectV1", LIBRARY_KEY="darkVideoProjectLibraryV1", API_KEY="darkVideoApiBaseV1", RENDER_KEY="darkVideoRenderBaseV1";
-let mode="auto", project=null, activeRenderJobId=null, renderToken=""; 
+let mode="auto", project=null, activeRenderJobId=null, renderToken="", aiAccessToken=""; 
 const RENDER_JOB_KEY="darkVideoRenderJobV1"; const mediaUrls=new Map(); const generatedAudioUrls=new Map(); let musicUrl=""; let mediaDbPromise=null;
 function openMediaDb(){
   if(!("indexedDB" in window))return Promise.reject(new Error("Ta przeglądarka nie obsługuje lokalnego magazynu plików."));
@@ -200,7 +200,7 @@ function download(){if(!project)return;project.script=$("script").value;download
 function downloadScript(){if(!project)return;project.script=$("script").value;downloadBlob(project.script,"text/plain;charset=utf-8","dark-video-scenariusz.txt");}
 function downloadStoryboard(){if(!project)return;const rows=[["Scena","Tytuł","Czas (s)","Narracja","Napisy ekranowe","Propozycja obrazu","Plik materiału","Zatwierdzona"],...project.scenes.map((s,i)=>[i+1,s.title,s.seconds,s.narration,s.subtitle||"",s.visual,s.mediaName||"",s.approved?"tak":"nie"])];const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");downloadBlob("\uFEFF"+csv,"text/csv;charset=utf-8","dark-video-storyboard.csv");}
 async function importFile(file){if(!file)return;try{const d=JSON.parse(await file.text());if(!d||![1,2].includes(d.version)||typeof d.title!=="string"||!Array.isArray(d.scenes)||typeof d.script!=="string")throw Error("Nieprawidłowy plik projektu DARK VIDEO.");project=normaliseProject(d);$("topic").value=project.title;$("category").value=project.category||"wiedza";$("duration").value=String(project.duration||60);$("format").value=project.format||"16:9";$("tone").value=project.tone||"mroczny";mode=project.mode==="manual"?"manual":"auto";updateMode();render();void restoreStoredMedia();$("workspace").hidden=false;notice("Projekt wczytany. Zapisz go, aby zachować zmiany.");$("workspace").scrollIntoView({behavior:"smooth"});}catch(e){notice(e.message||"Nie udało się wczytać pliku.",true);}finally{$("importProject").value="";}}
-$("generate").addEventListener("click",create);$("testApi").addEventListener("click",testApi);$("renderToken").addEventListener("change",e=>{renderToken=e.target.value;if(activeRenderJobId&&renderToken.trim()){try{void pollRenderJob(getRenderBase(),activeRenderJobId);}catch(err){}}});$("exportMp4").addEventListener("click",exportMp4);$("retryRender").addEventListener("click",retryRender);$("downloadRender").addEventListener("click",downloadRender);$("topic").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))create();});
+$("generate").addEventListener("click",create);$("testApi").addEventListener("click",testApi);$("aiAccessToken").addEventListener("input",e=>{aiAccessToken=e.target.value.trim();});$("renderToken").addEventListener("change",e=>{renderToken=e.target.value;if(activeRenderJobId&&renderToken.trim()){try{void pollRenderJob(getRenderBase(),activeRenderJobId);}catch(err){}}});$("exportMp4").addEventListener("click",exportMp4);$("retryRender").addEventListener("click",retryRender);$("downloadRender").addEventListener("click",downloadRender);$("topic").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))create();});
 document.querySelectorAll("[data-mode]").forEach(b=>b.addEventListener("click",()=>{mode=b.dataset.mode;updateMode();}));
 $("script").addEventListener("input",()=>{$("wordCount").textContent=wordCount($("script").value)+" słów";if(project){project.script=$("script").value;persistProject();}});
 $("scenes").addEventListener("input",e=>{const c=e.target.closest(".scene-card");if(c&&e.target.dataset.field){const s=project.scenes.find(x=>x.id===c.dataset.id);if(s){const field=e.target.dataset.field;if(field==="seconds")s.seconds=Math.max(1,Math.min(600,Number(e.target.value)||1));else s[field]=e.target.value;if(field==="title"){const title=c.querySelector(".scene-title");if(title)title.textContent=s.title;}if(field==="seconds"){const time=c.querySelector(".scene-time");if(time)time.firstChild.value=s.seconds;}persistProject();}}});
@@ -251,12 +251,14 @@ function splitScriptIntoScenes(){
 }
 async function apiBlob(endpoint,payload,expectedPrefix,maxBytes){
   const base=getApiBase();if(!base)throw new Error("Najpierw wpisz adres serwera DARK AI w ustawieniach.");
-  const quoteResponse=await fetch(base+"/api/ai/quote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({endpoint,payload})});
+  if(!aiAccessToken)throw new Error("Wklej token dostępu DARK AI w ustawieniach API. Token nie jest zapisywany.");
+  const authHeaders={"Content-Type":"application/json","Authorization":"Bearer "+aiAccessToken};
+  const quoteResponse=await fetch(base+"/api/ai/quote",{method:"POST",headers:authHeaders,body:JSON.stringify({endpoint,payload})});
   if(!quoteResponse.ok)throw new Error("Serwer nie podał wyceny generowania (HTTP "+quoteResponse.status+"). Dla bezpieczeństwa operacja została zatrzymana.");
   const quote=await quoteResponse.json();
   if(!Number.isFinite(Number(quote.amount))||Number(quote.amount)<0||!quote.currency||!quote.consentToken)throw new Error("Nieprawidłowa wycena AI. Serwer musi zwrócić kwotę, walutę i jednorazowy token zgody.");
   if(Number(quote.amount)>0&&!window.confirm("Koszt: "+Number(quote.amount).toFixed(2)+" "+quote.currency+"\\n"+(quote.description||"Generowanie AI")+"\\nCzy potwierdzasz tę konkretną opłatę?"))throw new Error("Anulowano — nie potwierdzono kosztu.");
-  const response=await fetch(base+endpoint,{method:"POST",headers:{"Content-Type":"application/json","X-AI-Cost-Consent":quote.consentToken},body:JSON.stringify({...payload,costQuoteId:quote.quoteId||null})});
+  const response=await fetch(base+endpoint,{method:"POST",headers:{...authHeaders,"X-AI-Cost-Consent":quote.consentToken},body:JSON.stringify({...payload,costQuoteId:quote.quoteId||null})});
   if(!response.ok){let detail="HTTP "+response.status;try{const data=await response.json();detail=data.error||data.message||detail;}catch(e){}throw new Error(detail);}
   const blob=await response.blob();
   if(!blob.type.startsWith(expectedPrefix))throw new Error("Serwer zwrócił nieprawidłowy typ pliku: "+(blob.type||"brak typu")+".");

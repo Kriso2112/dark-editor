@@ -160,11 +160,11 @@ test("uploads an AI scene image and music file and uses them in the final MP4 re
     assert.equal(musicResult.status,0,musicResult.stderr);
     const voiceResult=spawnSync("espeak-ng",["-v","pl","-w",voicePath,"Testowy naturalny plik lektora sceny."],{encoding:"utf8"});
     assert.equal(voiceResult.status,0,voiceResult.stderr);
-    const imageUpload=await apiFetch(base+"/api/assets",{method:"POST",headers:{"Content-Type":"image/png","X-File-Name":"ai-scene.png"},body:await (await import("node:fs/promises")).readFile(imagePath)});
+    const imageUpload=await apiFetch(base+"/api/assets",{method:"POST",headers:{"Content-Type":"image/png","X-File-Name":"ai-scene.png"},body:await readFile(imagePath)});
     assert.equal(imageUpload.status,201);
     const imageAsset=await imageUpload.json();
     assert.equal(imageAsset.type,"image/png");
-    const musicUpload=await apiFetch(base+"/api/assets",{method:"POST",headers:{"Content-Type":"audio/wav","X-File-Name":"music.wav"},body:await (await import("node:fs/promises")).readFile(musicPath)});
+    const musicUpload=await apiFetch(base+"/api/assets",{method:"POST",headers:{"Content-Type":"audio/wav","X-File-Name":"music.wav"},body:await readFile(musicPath)});
     assert.equal(musicUpload.status,201);
     const musicAsset=await musicUpload.json();
     const voiceUpload=await apiFetch(base+"/api/assets",{method:"POST",headers:{"Content-Type":"audio/wav","X-File-Name":"voice.wav"},body:await readFile(voicePath)});

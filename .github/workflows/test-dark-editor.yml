@@ -4,10 +4,16 @@ on:
   push:
     branches:
       - work/dark-editor-1.0-stabilization
+      - feature/dark-video-editor-complete
   pull_request:
     branches:
       - main
+      - feature/dark-video-secure-staging-hardening
   workflow_dispatch:
+
+concurrency:
+  group: dark-editor-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -15,7 +21,7 @@ permissions:
 jobs:
   browser-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,7 +31,11 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Install media tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg espeak-ng
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Run browser tests
-        run: npm test
+      - name: Run browser, AI Worker and renderer tests
+        run: npm run test:all

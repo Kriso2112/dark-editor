@@ -106,6 +106,25 @@ async function readJson(req) {
   for await (const chunk of req) { size += chunk.length; if (size > MAX_BODY) throw Object.assign(new Error("Żądanie przekracza 2 MB."), { status: 413 }); chunks.push(chunk); }
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw Object.assign(new Error("Nieprawidłowy JSON."), { status: 400 }); }
 }
+async function readRaw(req,maxBytes) {
+  const chunks=[];let size=0;
+  for await(const chunk of req){size+=chunk.length;if(size>maxBytes)throw Object.assign(new Error("Przesyłany plik przekracza dozwolony limit."),{status:413});chunks.push(chunk);}
+  return Buffer.concat(chunks);
+}
+const ASSET_TYPES={"image/png":["png","image"],"image/jpeg":["jpg","image"],"image/webp":["webp","image"],"video/mp4":["mp4","video"],"video/webm":["webm","video"],"audio/mpeg":["mp3","audio"],"audio/wav":["wav","audio"],"audio/ogg":["ogg","audio"],"audio/mp4":["m4a","audio"]};
+async function storeUploadedAsset(req) {
+  const type=String(req.headers["content-type"]||"").split(";")[0].toLowerCase(),spec=ASSET_TYPES[type];
+  if(!spec)throw Object.assign(new Error("Nieobsługiwany typ pliku. Prześlij obraz, wideo lub audio."),{status:415});
+  const max=spec[1]==="video"?200*1024*1024:25*1024*1024,bytes=await readRaw(req,max);
+  if(!bytes.length)throw Object.assign(new Error("Przesłany plik jest pusty."),{status:400});
+  await mkdir(path.join(JOBS_DIR,"assets"),{recursive:true});
+  if(await directoryBytes()+bytes.length>MAX_STORAGE_BYTES)throw Object.assign(new Error("Brak miejsca na zapis materiału w rendererze."),{status:507});
+  const id=randomUUID(),extension=spec[0],name=String(req.headers["x-file-name"]||"material").slice(0,160).replace(/[\\/\\r\\n]/g,"_");
+  await writeFile(path.join(JOBS_DIR,"assets",id+"."+extension),bytes,{flag:"wx"});
+  const meta={id,type,kind:spec[1],extension,name,size:bytes.length,createdAt:new Date().toISOString()};
+  await writeFile(path.join(JOBS_DIR,"assets",id+".json"),JSON.stringify(meta),{flag:"wx"});
+  return meta;
+}
 function normalizeInput(input) {
   if (!input || typeof input.topic !== "string" || input.topic.trim().length < 3 || input.topic.length > 240) throw Object.assign(new Error("Temat musi mieć od 3 do 240 znaków."), { status: 400 });
   if (!Array.isArray(input.scenes) || input.scenes.length < 1 || input.scenes.length > MAX_SCENES) throw Object.assign(new Error("Film musi zawierać od 1 do " + MAX_SCENES + " scen/segmentów."), { status: 400 });
@@ -306,6 +325,12 @@ async function initializeJobs() {
 }
 async function createJob(input) {
   input = normalizeInput(input);
+  for(const scene of input.scenes){
+    const media=await getAssetMeta(scene.mediaAssetId),voice=await getAssetMeta(scene.voiceAssetId);
+    if(media&&media.kind!=="image"&&media.kind!=="video")throw Object.assign(new Error("Materiał sceny musi być obrazem lub filmem."),{status:400});
+    if(voice&&voice.kind!=="audio")throw Object.assign(new Error("Ścieżka lektora musi być plikiem audio."),{status:400});
+  }
+  const music=await getAssetMeta(input.musicAssetId);if(music&&music.kind!=="audio")throw Object.assign(new Error("Podkład musi być plikiem audio."),{status:400});
   await pruneJobs();
   const waiting = jobQueue.length + [...jobs.values()].filter(job => job.status === "running").length;
   if (waiting >= MAX_QUEUED_JOBS) throw Object.assign(new Error("Kolejka jest pełna. Spróbuj ponownie za chwilę."), { status: 429 });
@@ -319,12 +344,16 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   const origin = req.headers.origin, allowedOrigin = process.env.ALLOWED_ORIGIN;
   if (origin && (!allowedOrigin || origin !== allowedOrigin)) return send(res, 403, { error: "Origin nie jest dozwolony. Ustaw ALLOWED_ORIGIN dla adresu aplikacji." });
-  const cors = origin ? { "Access-Control-Allow-Origin": allowedOrigin, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Vary": "Origin" } : {};
+  const cors = origin ? { "Access-Control-Allow-Origin": allowedOrigin, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization, X-File-Name", "Vary": "Origin" } : {};
   if (req.method === "OPTIONS") { res.writeHead(204, { ...cors, "Access-Control-Max-Age": "86400" }); return res.end(); }
   if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, service: "DARK VIDEO Render Engine", authenticationRequired: Boolean(renderToken), formats: Object.keys(FORMATS), renderQueue: true }, "application/json; charset=utf-8", cors);
   if (url.pathname.startsWith("/api/")) {
     if (!isAuthorized(req)) return send(res, 401, { error: "Brak autoryzacji. Podaj prawidłowy token renderera." }, "application/json; charset=utf-8", { ...cors, "WWW-Authenticate": "Bearer" });
-    if (!allowRate(req, res, cors, req.method === "POST" && (url.pathname === "/api/render" || url.pathname === "/api/render/jobs"))) return;
+    if (!allowRate(req, res, cors, req.method === "POST" && (url.pathname === "/api/render" || url.pathname === "/api/render/jobs" || url.pathname === "/api/assets"))) return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/assets") {
+    try { const asset=await storeUploadedAsset(req);return send(res,201,{assetId:asset.id,name:asset.name,type:asset.type,size:asset.size},"application/json; charset=utf-8",cors); }
+    catch(error){return send(res,error.status||500,{error:error.message||"Nie udało się zapisać materiału."},"application/json; charset=utf-8",cors);}
   }
   if (req.method === "POST" && url.pathname === "/api/render/jobs") {
     try { const job = await createJob(await readJson(req)); return send(res, 202, publicJob(job), "application/json; charset=utf-8", cors); }

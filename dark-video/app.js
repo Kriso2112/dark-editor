@@ -171,7 +171,7 @@ async function exportMp4(){
     if(musicUrl){const musicBlob=await (await fetch(musicUrl)).blob();notice("Przesyłanie podkładu muzycznego…");musicAssetId=await uploadRenderAsset(base,musicBlob,project.music.fileName||"music");}
     else if(project.music.fileName)throw new Error("Nie odnaleziono pliku podkładu. Wybierz muzykę ponownie.");
     button.textContent="DODAWANIE DO KOLEJKI…";
-    const manifest={topic:project.title,format:project.format||"16:9",scenes,musicAssetId,musicVolume:Number(project.music.volume)||0,musicFadeIn:Number(project.music.fadeIn)||0,musicFadeOut:Number(project.music.fadeOut)||0};
+    const manifest={topic:project.title,format:project.format||"16:9",scenes,voiceVolume:Number(project.voice.volume??1),musicAssetId,musicVolume:Number(project.music.volume)||0,musicFadeIn:Number(project.music.fadeIn)||0,musicFadeOut:Number(project.music.fadeOut)||0};
     const response=await fetch(base+"/api/render/jobs",{method:"POST",headers:getRenderHeaders(true),body:JSON.stringify(manifest)});
     const result=await response.json();if(!response.ok)throw Error(result.error||"Nie udało się dodać renderu do kolejki.");
     activeRenderJobId=result.id;localStorage.setItem(RENDER_JOB_KEY,activeRenderJobId);showRenderJob(result);notice("Materiały przekazano do renderera. Rozpoczęto składanie filmu.");await pollRenderJob(base,activeRenderJobId);

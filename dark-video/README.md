@@ -19,15 +19,15 @@ Open index.html in a modern browser for the editor/demo features. Service-worker
 - Local browser save/restore using localStorage, plus a library of up to 20 saved project copies with open/delete actions.
 - Project JSON import/export, narration TXT export, and storyboard CSV export.
 - PWA manifest, SVG app icon, service worker, and offline shell caching on HTTPS/localhost.
-- Optional DARK AI API URL in the app, health check, and mock-only server generation. The app deliberately refuses to call a configured paid provider until a dedicated cost-consent screen exists.
+- Optional DARK AI API URL and session-only bearer token; mock storyboard endpoint plus cost-gated TTS/image/video provider proxy endpoints (provider and KV configuration required).
 - Install prompt button where the browser supports the install prompt event.
 
 ## Not included yet
 - DARK AI Worker is implemented in `dark-ai-worker/` but not deployed. The PWA can call its mock API; paid provider mode remains deliberately blocked in the app.
-- No AI image/video generation, neural Polish TTS, music generation, or finished audio mixing pipeline. Browser speech preview is not a production voice track.
+- Real AI image/video and neural Polish TTS require provider endpoints, secrets, verified PLN rates and the `AI_QUOTES` KV binding on the Worker. No provider is configured by default.
 - Scene media and music files are stored in the browser's IndexedDB when supported. JSON stores names and project settings, not binary media. Re-select files after importing on another browser/device or after clearing site data.
 - No server database, accounts, or cloud sync.
-- No integration with DARK EDITOR timeline yet.
+- The MP4 render service accepts uploaded image/video/audio assets and uses them in the final render. Binary assets are uploaded from the browser before the render job; keep the renderer private and authenticated.
 
 ## Safety and cost
 The demo does not call external AI services and cannot incur provider charges. Future paid providers must be server-side, with a visible estimate and explicit approval before a job starts. Never put API keys in this folder or browser code.
@@ -44,4 +44,4 @@ The service worker caches the app shell after the first successful online visit 
 
 ## AI production features
 
-The editor now includes per-scene AI image/video generation controls, per-scene neural narration controls, and local WAV mixing with music fades. These controls require a backend implementing the endpoints in [AI-PROVIDERS.md](./AI-PROVIDERS.md). The current Worker does not yet implement those endpoints. No provider keys or paid services are configured. Generated media/audio are stored in the same browser profile; the current MP4 renderer is not yet wired to these generated binary assets.
+The editor includes per-scene AI image/video generation controls, per-scene neural narration controls, and local WAV mixing. The DARK AI Worker now implements authenticated proxy routes with one-time, server-priced consent tokens; configure the `AI_QUOTES` KV binding, provider endpoints, provider secrets and verified PLN rates as described in [AI-PROVIDERS.md](./AI-PROVIDERS.md). The render service accepts actual binary assets uploaded from the browser and can use scene images/video, per-scene voice audio and music in the final MP4, including music ducking. No providers or paid services are configured by default; no deployment has been performed.

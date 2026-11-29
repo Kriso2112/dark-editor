@@ -12,7 +12,7 @@ function makeQuoteGuard(){
     async transaction(callback){return callback({get:async key=>values.get(key),delete:async key=>values.delete(key)});}
   };
   const instance=new AIQuoteGuard({storage});
-  return {idFromName:()=> "test-quote-guard",get:()=>({fetch:request=>instance.fetch(request)})};
+  return {idFromName:()=> "test-quote-guard",get:()=>({fetch:(url,init)=>instance.fetch(new Request(url,init))})};
 }
 
 const brief = { topic: "Tajemnice piramid", category: "wiedza", duration: 60, format: "16:9", tone: "mroczny", mode: "auto" };

@@ -91,8 +91,8 @@ This remains an editor workspace milestone, not a finished production service: A
 - Added a mandatory server quote preflight before each AI generation. Paid jobs require an explicit confirmation of the quoted amount and a one-time consent token from the server. If no quote is returned, the generation is blocked.
 - Added `dark-video/AI-PROVIDERS.md` defining the server API contract, pricing-consent rules, file types and provider security requirements.
 - Added Playwright coverage for quoted-cost confirmation, blocked generation without a quote, AI image assignment and per-scene TTS file creation.
-- **Not yet production-complete:** the current DARK AI Worker has not yet implemented the new quote/TTS/image/video endpoints; the app controls will report an error until a backend implements the contract. No neural voice, AI image or AI video provider has been configured or called. No paid service or key has been started.
-- **Not yet integrated into final video render:** generated media and per-scene audio are persisted in the editor and can be mixed to a WAV file, but the existing MP4 renderer has not been changed to upload/use these binary assets. MP4 export remains outside this work session as previously requested.
+- **Not yet production-complete:** the DARK AI Worker now implements the quote/TTS/image/video proxy endpoints, but no provider URL, provider key, verified price table or Durable Object deployment has been configured. Real TTS/images/videos will remain unavailable until those server settings are completed. No paid service or key has been started.
+- **Final render integration implemented in code:** the PWA uploads actual scene media, voice tracks and music to the authenticated renderer; the renderer uses them in the MP4 mix. This pipeline still requires private deployment and end-to-end testing.
 - The latest browser CI run for the new tests is still in progress; do not report the added tests as passed until GitHub Actions finishes.
 
 

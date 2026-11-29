@@ -17,7 +17,7 @@ function cors(origin, env) {
   if (!origin) return {};
   const allowed = env.ALLOWED_ORIGIN;
   if (allowed && origin !== allowed) return null;
-  if (!allowed && env.OPENAI_API_KEY) return null;
+  if (!allowed && (env.DARK_AI_ACCESS_TOKEN || env.OPENAI_API_KEY || env.AI_TTS_API_KEY || env.AI_IMAGE_API_KEY || env.AI_VIDEO_API_KEY)) return null;
   return { "Access-Control-Allow-Origin": allowed || "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization, X-AI-Cost-Consent", "Vary": "Origin" };
 }
 function validate(input) {
@@ -76,7 +76,7 @@ function stablePayload(value){return JSON.stringify(value);}
 async function digest(value){const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(stablePayload(value)));return [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,"0")).join("");}
 function routeCost(endpoint,payload,env){
   const cfg=AI_ROUTES[endpoint];if(!cfg||!env[cfg.url]||!env[cfg.key])throw new Error("Ten dostawca AI nie jest skonfigurowany po stronie serwera.");
-  const unit=Number(env[cfg.price]);if(!Number.isFinite(unit)||unit<0)throw new Error("Brak prawidłowej stawki kosztowej dla tej usługi.");
+  const providerUrl=new URL(env[cfg.url]);if(providerUrl.protocol!=="https:")throw new Error("Adres dostawcy AI musi używać HTTPS."); const unit=Number(env[cfg.price]);if(!Number.isFinite(unit)||unit<0)throw new Error("Brak prawidłowej stawki kosztowej dla tej usługi.");
   if(endpoint==="/api/ai/tts"){if(typeof payload?.text!=="string"||!payload.text.trim()||payload.text.length>10000)throw new Error("Tekst lektora musi mieć od 1 do 10 000 znaków.");return Math.round((payload.text.length/1000*unit)*100)/100;}
   if(endpoint==="/api/ai/image"){if(typeof payload?.prompt!=="string"||!payload.prompt.trim()||payload.prompt.length>4000)throw new Error("Opis obrazu musi mieć od 1 do 4 000 znaków.");return Math.round(unit*100)/100;}
   if(endpoint==="/api/ai/video"){const seconds=Math.max(1,Math.min(30,Number(payload?.scene?.seconds)||5));if(typeof payload?.prompt!=="string"||!payload.prompt.trim()||payload.prompt.length>4000)throw new Error("Opis filmu musi mieć od 1 do 4 000 znaków.");return Math.round(seconds*unit*100)/100;}
@@ -97,10 +97,11 @@ async function consumeQuote(request,endpoint,payload,env){
   await env.AI_QUOTES.delete(token);
   const quote=JSON.parse(raw),clean=Object.fromEntries(Object.entries(payload).filter(([k])=>k!=="costQuoteId"));
   if(quote.endpoint!==endpoint||quote.quoteId!==payload.costQuoteId||quote.hash!==await digest(clean))throw new Error("Zgoda kosztowa nie dotyczy tego żądania.");
+  const currentAmount=routeCost(endpoint,clean,env);if(currentAmount!==quote.amount)throw new Error("Cena usługi zmieniła się od czasu wyceny. Pobierz nową wycenę i potwierdź ją ponownie.");
   return quote;
 }
 async function runAssetProvider(endpoint,payload,env,quote){
-  const cfg=AI_ROUTES[endpoint],response=await fetch(env[cfg.url],{method:"POST",headers:{"Authorization":"Bearer "+env[cfg.key],"Content-Type":"application/json","Accept":cfg.mime.join(", ")},body:JSON.stringify(payload),signal:AbortSignal.timeout(120000)});
+  const cfg=AI_ROUTES[endpoint],response=await fetch(env[cfg.url],{method:"POST",headers:{"Authorization":"Bearer "+env[cfg.key],"Content-Type":"application/json","Accept":cfg.mime.join(", ")},body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(120000)});
   if(!response.ok)throw new Error("Dostawca AI zwrócił HTTP "+response.status+".");
   const type=(response.headers.get("Content-Type")||"").split(";")[0].toLowerCase();
   if(!cfg.mime.includes(type))throw new Error("Dostawca AI zwrócił nieobsługiwany typ pliku: "+(type||"brak")+".");
@@ -117,11 +118,13 @@ export default {
     if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, service: "DARK AI", mode: "mock", paidProviderConfigured: false, paidProviderEnabled: false, assetProviders: Object.fromEntries(Object.entries(AI_ROUTES).map(([route,cfg])=>[route,!!(env[cfg.url]&&env[cfg.key]&&env[cfg.price]!==undefined)])), quoteStoreConfigured: !!env.AI_QUOTES }, 200, corsHeaders);
     if (url.pathname === "/api/ai/quote" && request.method === "POST") {
       if(!authorized(request,env))return json({error:"Brak autoryzacji DARK AI."},401,corsHeaders);
+      if(Number(request.headers.get("Content-Length")||0)>128000)return json({error:"Żądanie AI przekracza limit 128 KB."},413,corsHeaders);
       let body;try{body=await request.json();}catch{return json({error:"Nieprawidłowy JSON wyceny."},400,corsHeaders);}
       try{if(!AI_ROUTES[body?.endpoint])throw new Error("Nieobsługiwana usługa AI.");return json(await makeQuote(body.endpoint,body.payload||{},env),200,corsHeaders);}catch(error){return json({error:error.message||"Nie udało się wycenić zadania."},503,corsHeaders);}
     }
     if (AI_ROUTES[url.pathname] && request.method === "POST") {
       if(!authorized(request,env))return json({error:"Brak autoryzacji DARK AI."},401,corsHeaders);
+      if(Number(request.headers.get("Content-Length")||0)>128000)return json({error:"Żądanie AI przekracza limit 128 KB."},413,corsHeaders);
       let payload;try{payload=await request.json();}catch{return json({error:"Nieprawidłowy JSON zadania AI."},400,corsHeaders);}
       let quote;try{quote=await consumeQuote(request,url.pathname,payload,env);}catch(error){return json({error:error.message||"Nieprawidłowa zgoda kosztowa."},402,corsHeaders);}
       try{return await runAssetProvider(url.pathname,payload,env,quote);}catch(error){return json({error:error.message||"Dostawca AI nie wygenerował pliku."},502,corsHeaders);}

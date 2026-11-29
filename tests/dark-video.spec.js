@@ -223,8 +223,10 @@ test("accepts an image attachment and remembers its filename", async ({ page }) 
   const first = page.locator("#scenes .scene-card").first();
   await first.locator('[data-media]').setInputFiles({ name: "kadr-test.png", mimeType: "image/png", buffer: Buffer.from("fake-image") });
   await expect(first.locator(".media-name")).toHaveText("kadr-test.png");
+  await page.waitForFunction(async () => { const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("darkVideoAssetsV1",1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});return await new Promise(resolve=>{const tx=db.transaction("assets","readonly");const req=tx.objectStore("assets").getAll();req.onsuccess=()=>resolve(req.result.some(item=>item.name==="kadr-test.png"));req.onerror=()=>resolve(false);}); });
   await page.reload();
-  await expect(page.locator("#scenes .scene-card").first().locator(".media-empty")).toContainText("kadr-test.png");
+  await expect(page.locator("#scenes .scene-card").first().locator(".media-name")).toHaveText("kadr-test.png");
+  await expect(page.locator("#scenes .scene-card").first().locator(".media-preview")).toHaveAttribute("src", /^blob:/);
 });
 
 test("manual mode stays local even when a DARK AI URL is configured", async ({ page }) => {
@@ -262,4 +264,24 @@ test("storyboard CSV includes subtitles and selected media filenames", async ({ 
   expect(csv).toContain("Napisy ekranowe");
   expect(csv).toContain("Ważny napis");
   expect(csv).toContain("plansza.png");
+});
+
+test("restores the selected music file after a project reload", async ({ page }) => {
+  await page.locator("#topic").fill("Projekt z podkładem");
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await page.locator("#musicFile").setInputFiles({ name: "muzyka-test.mp3", mimeType: "audio/mpeg", buffer: Buffer.from([0x49,0x44,0x33,0x04,0x00,0x00,0x00,0x00]) });
+  await expect(page.locator("#musicFileName")).toHaveText("muzyka-test.mp3");
+  await page.waitForFunction(async () => { const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("darkVideoAssetsV1",1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});return await new Promise(resolve=>{const tx=db.transaction("assets","readonly");const req=tx.objectStore("assets").getAll();req.onsuccess=()=>resolve(req.result.some(item=>item.name==="muzyka-test.mp3"));req.onerror=()=>resolve(false);}); });
+  await page.reload();
+  await expect(page.locator("#musicFileName")).toHaveText("muzyka-test.mp3");
+  await expect(page.locator("#musicPreview")).toHaveAttribute("src", /^blob:/);
+});
+
+test("clears the selected music file and its saved metadata", async ({ page }) => {
+  await page.locator("#topic").fill("Usuwanie podkładu");
+  await page.getByRole("button", { name: /STWÓRZ PLAN FILMU/ }).click();
+  await page.locator("#musicFile").setInputFiles({ name: "do-usuniecia.mp3", mimeType: "audio/mpeg", buffer: Buffer.from([0x49,0x44,0x33]) });
+  await page.getByRole("button", { name: "USUŃ PODKŁAD" }).click();
+  await expect(page.locator("#musicFileName")).toHaveText("Nie wybrano pliku");
+  await expect(page.locator("#musicPreview")).toBeHidden();
 });

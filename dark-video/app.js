@@ -57,7 +57,10 @@ function render(){
   $("musicVolume").value=project.music.volume;
   $("musicFadeIn").value=project.music.fadeIn;
   $("musicFadeOut").value=project.music.fadeOut;
+  $("voiceRateOut").textContent=Number(project.voice.rate).toFixed(2)+"×";
+  $("musicPreview").volume=Number(project.music.volume);
   $("musicFileName").textContent=project.music.fileName||"Nie wybrano pliku";
+  loadVoices();
   $("scenes").innerHTML=project.scenes.map((s,i)=>{
     const media=mediaUrls.get(s.id);
     const preview=media?(media.type.startsWith("video/")?'<video class="media-preview" controls playsinline src="'+esc(media.url)+'"></video>':'<img class="media-preview" alt="Podgląd materiału sceny" src="'+esc(media.url)+'">'):'<div class="media-empty">'+(s.mediaName?'Plik zapisany w projekcie: '+esc(s.mediaName)+' — wybierz go ponownie po otwarciu projektu.':'Nie dodano jeszcze obrazu ani filmu.')+'</div>';

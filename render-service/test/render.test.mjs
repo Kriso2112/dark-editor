@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -147,3 +147,47 @@ test("renders a playable multi-part MP4 with continuous narration and subtitle t
   } finally { await rm(dir,{recursive:true,force:true}); }
 });
 after(async()=>{server.kill("SIGTERM");await new Promise(resolve=>server.once("exit",resolve));await rm(jobsDir,{recursive:true,force:true});});
+
+
+test("uploads an AI scene image and music file and uses them in the final MP4 render", async () => {
+  await waitReady();
+  const dir=await mkdtemp(path.join(os.tmpdir(),"dark-video-assets-test-"));
+  try {
+    const imagePath=path.join(dir,"scene.png"),musicPath=path.join(dir,"music.wav");
+    const imageResult=spawnSync("ffmpeg",["-y","-f","lavfi","-i","color=c=red:s=160x90","-frames:v","1",imagePath],{encoding:"utf8"});
+    assert.equal(imageResult.status,0,imageResult.stderr);
+    const musicResult=spawnSync("espeak-ng",["-v","pl","-w",musicPath,"Testowy podkład muzyczny."],{encoding:"utf8"});
+    assert.equal(musicResult.status,0,musicResult.stderr);
+    const imageUpload=await apiFetch(base+"/api/assets",{method:"POST",headers:{"Content-Type":"image/png","X-File-Name":"ai-scene.png"},body:await (await import("node:fs/promises")).readFile(imagePath)});
+    assert.equal(imageUpload.status,201);
+    const imageAsset=await imageUpload.json();
+    assert.equal(imageAsset.type,"image/png");
+    const musicUpload=await apiFetch(base+"/api/assets",{method:"POST",headers:{"Content-Type":"audio/wav","X-File-Name":"music.wav"},body:await (await import("node:fs/promises")).readFile(musicPath)});
+    assert.equal(musicUpload.status,201);
+    const musicAsset=await musicUpload.json();
+    const created=await apiFetch(base+"/api/render/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic:"Materiały AI",format:"16:9",musicAssetId:musicAsset.assetId,musicVolume:0.12,musicFadeIn:0.2,musicFadeOut:0.2,scenes:[{title:"Obraz wygenerowany",narration:"To jest test filmu z obrazem i muzyką.",subtitle:"Podpis sceny AI",seconds:3,mediaAssetId:imageAsset.assetId}]})});
+    assert.equal(created.status,202);
+    const job=await created.json();let current=job;
+    for(let i=0;i<180&&current.status!=="completed"&&current.status!=="failed";i++){
+      await new Promise(resolve=>setTimeout(resolve,500));
+      current=await (await apiFetch(base+"/api/render/jobs/"+job.id)).json();
+    }
+    assert.equal(current.status,"completed",current.error||"Render z przesłanymi materiałami nie zakończył się.");
+    const download=await apiFetch(base+"/api/render/jobs/"+job.id+"/download");
+    assert.equal(download.status,200);
+    const bytes=Buffer.from(await download.arrayBuffer());
+    const output=path.join(dir,"with-assets.mp4");await writeFile(output,bytes);
+    const probe=spawnSync("ffprobe",["-v","error","-show_entries","stream=codec_type","-of","json",output],{encoding:"utf8"});
+    assert.equal(probe.status,0,probe.stderr);
+    const streamTypes=JSON.parse(probe.stdout).streams.map(x=>x.codec_type);
+    assert.ok(streamTypes.includes("video"));
+    assert.ok(streamTypes.includes("audio"));
+    assert.ok(streamTypes.includes("subtitle"));
+  } finally { await rm(dir,{recursive:true,force:true}); }
+});
+
+test("rejects unsupported uploaded asset MIME types", async () => {
+  await waitReady();
+  const response=await apiFetch(base+"/api/assets",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:Buffer.from("not media")});
+  assert.equal(response.status,415);
+});

@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - work/dark-editor-1.0-stabilization
+      - feature/dark-video-editor-complete
   pull_request:
     branches:
       - main
+      - feature/dark-video-secure-staging-hardening
   workflow_dispatch:
 
 permissions:

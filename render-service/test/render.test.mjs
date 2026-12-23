@@ -4,6 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { canRetryRender, MAX_RENDER_ATTEMPTS, retryLimitMessage } from "../retry-policy.mjs";
 
 const port = 8097;
 const jobsDir = await mkdtemp(path.join(os.tmpdir(),"dark-video-test-jobs-"));
@@ -11,6 +12,17 @@ const server = spawn(process.execPath, ["server.mjs"], { env: { ...process.env, 
 const authHeaders = { Authorization: "Bearer test-render-token" };
 async function apiFetch(url, options = {}) { return fetch(url, { ...options, headers: { ...authHeaders, ...(options.headers || {}) } }); }
 const base = "http://127.0.0.1:" + port;
+
+test("render retry policy is bounded to three total attempts", () => {
+  assert.equal(MAX_RENDER_ATTEMPTS, 3);
+  assert.equal(canRetryRender({ status: "failed", attempts: 0 }), true);
+  assert.equal(canRetryRender({ status: "failed", attempts: 1 }), true);
+  assert.equal(canRetryRender({ status: "failed", attempts: 2 }), true);
+  assert.equal(canRetryRender({ status: "failed", attempts: 3 }), false);
+  assert.equal(canRetryRender({ status: "completed", attempts: 1 }), false);
+  assert.match(retryLimitMessage({ status: "failed", attempts: 3 }), /limit 3 prób/i);
+});
+
 async function waitReady() {
   for (let i=0;i<60;i++) {
     try { const r=await fetch(base+"/health"); if(r.ok)return; } catch {}

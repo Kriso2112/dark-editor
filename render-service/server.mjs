@@ -1,3 +1,4 @@
+import { canRetryRender, MAX_RENDER_ATTEMPTS, retryLimitMessage } from "./retry-policy.mjs";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm, mkdir, readdir, rename } from "node:fs/promises";
@@ -269,7 +270,7 @@ async function directoryBytes() {
   return total;
 }
 function publicJob(job) {
-  return { id: job.id, status: job.status, progress: job.progress, stage: job.stage, error: job.error || null, attempts: job.attempts, createdAt: job.createdAt, updatedAt: job.updatedAt, completedAt: job.completedAt || null };
+  return { id: job.id, status: job.status, progress: job.progress, stage: job.stage, error: job.error || null, attempts: job.attempts, maxAttempts: MAX_RENDER_ATTEMPTS, canRetry: canRetryRender(job), createdAt: job.createdAt, updatedAt: job.updatedAt, completedAt: job.completedAt || null };
 }
 async function pruneJobs() {
   const terminal = [...jobs.values()]
@@ -366,7 +367,8 @@ const server = http.createServer(async (req, res) => {
     if (!job) return send(res, 404, { error: "Nie znaleziono zadania renderowania." }, "application/json; charset=utf-8", cors);
     if (req.method === "GET" && !action) return send(res, 200, publicJob(job), "application/json; charset=utf-8", cors);
     if (req.method === "POST" && action === "retry") {
-      if (job.status !== "failed") return send(res, 409, { error: "Można ponowić tylko nieudane zadanie." }, "application/json; charset=utf-8", cors);
+      const retryError = retryLimitMessage(job);
+      if (retryError) return send(res, 409, { error: retryError, ...publicJob(job) }, "application/json; charset=utf-8", cors);
       const waiting = jobQueue.length + [...jobs.values()].filter(item => item.status === "running").length;
       if (waiting >= MAX_QUEUED_JOBS) return send(res, 429, { error: "Kolejka jest pełna. Spróbuj ponownie za chwilę." }, "application/json; charset=utf-8", { ...cors, "Retry-After": "60" });
       job.status = "queued"; job.progress = 0; job.stage = "Ponowne renderowanie od początku"; job.error = null; job.completedAt = null;

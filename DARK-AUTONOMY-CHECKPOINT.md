@@ -43,3 +43,20 @@ The repository status document on the base branch records:
 - Fresh tests in this session: not run.
 - Code fixes in this session: none yet.
 - Main branch changes: none.
+
+## Follow-up audit and fix — 2026-12-23
+
+### Confirmed issue
+The renderer's manual retry endpoint previously accepted every failed job without checking its attempt count. Repeated manual retries could therefore bypass the intended bounded-retry behavior.
+
+### Change committed on this branch
+- Added `render-service/retry-policy.mjs` with a hard maximum of 3 total render attempts.
+- The renderer now rejects a retry after the third attempt and exposes `maxAttempts` and `canRetry` in the public job status.
+- The PWA hides the retry control when the limit is exhausted and displays a clear limit message.
+- Added a regression test for the retry policy boundary (0–2 attempts allowed for a failed job; 3 attempts denied).
+- Commits: `61abd0b` (policy), `6989c1b` (server enforcement), `69fa68f` (PWA state), `070befb` (regression test).
+
+### Verification
+- GitHub read-back confirms the helper, server guard, UI guard and regression test are present on this branch.
+- Fresh test execution: NOT RUN. The Python/data-analysis execution facility is currently unavailable, and GitHub Actions are intentionally not being used. The regression test is added but not yet verified by execution.
+- Main branch: unchanged. The autonomy branch is isolated and currently diverges from main (274 commits ahead, 4 behind); do not merge without a separate review and explicit approval.
